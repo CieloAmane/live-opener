@@ -105,6 +105,11 @@ namespace LiveOpener
             Set("videos", Items("{\"snippet\":{\"channelId\":\"" + CH + "\"}}"));
             Set("channels", Items("{\"id\":\"" + CH + "\",\"snippet\":{\"title\":\"名前\"},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUx\"}}}"));
             Is("動画の URL から足す", api.Resolve("https://youtu.be/DDDDDDDDDDD?si=a").UploadsId, "UUx");
+            Is("アイコンの無いチャンネル", api.Resolve("https://youtu.be/DDDDDDDDDDD").IconUrl, "");
+            Set("channels", Items("{\"id\":\"" + CH + "\",\"snippet\":{\"title\":\"名前\",\"thumbnails\":{\"default\":{\"url\":\"https://yt3.ggpht.com/a=s88\"}}},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUx\"}}}"));
+            Is("アイコンの場所", api.Resolve("@a").IconUrl, "https://yt3.ggpht.com/a=s88");
+            Is("アイコン Google の置き場所", ChannelIcon.Allowed("https://yt3.ggpht.com/a=s88") && ChannelIcon.Allowed("https://yt3.googleusercontent.com/a"), true);
+            Is("アイコン よその場所は取らない", ChannelIcon.Allowed("http://yt3.ggpht.com/a") || ChannelIcon.Allowed("https://evilggpht.com/a") || ChannelIcon.Allowed("https://yt3.ggpht.com.example.com/a") || ChannelIcon.Allowed("file:///C:/a.png") || ChannelIcon.Allowed(b + "/icon") || ChannelIcon.Allowed(""), false);
             Set("channels", "{}");
             Is("無いチャンネル", Err(delegate { api.Resolve("@nai"); }), "チャンネルが見つかりませんでした。");
 

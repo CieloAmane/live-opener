@@ -18,7 +18,7 @@ namespace LiveOpener
     // 公開する側の決まり: タグは v0.02 の形、zip は live-opener-0.02.zip（build.ps1 が作る）
     public class Updater
     {
-        public const string Current = "0.02";
+        public const string Current = "0.03";
         public const string DefaultBase = "https://api.github.com/repos/CieloAmane/live-opener";
         const string DefaultFiles = "https://github.com/CieloAmane/live-opener/releases/download/", ExeName = "live-opener.exe";
         const int MaxBytes = 20 * 1024 * 1024;

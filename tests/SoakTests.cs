@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Reflection;
@@ -25,11 +26,18 @@ namespace LiveOpener
         public static int Server()
         {
             HttpListener l = new HttpListener(); l.Prefixes.Add(Base + "/"); l.Start();
+            byte[] png;
+            using (Bitmap b0 = new Bitmap(88, 88)) using (MemoryStream m = new MemoryStream())
+            {
+                using (Graphics g = Graphics.FromImage(b0)) g.Clear(Color.Orange);
+                b0.Save(m, System.Drawing.Imaging.ImageFormat.Png); png = m.ToArray();
+            }
             for (int n = 0; ; )
             {
                 HttpListenerContext c = l.GetContext();
                 string p = c.Request.Url.AbsolutePath, b;
                 if (p == "/quit") { c.Response.Close(); return 0; }
+                if (p == "/icon") { c.Response.OutputStream.Write(png, 0, png.Length); c.Response.Close(); continue; }
                 if (p == "/playlistItems")
                 {
                     n++;
@@ -43,7 +51,7 @@ namespace LiveOpener
                     for (int i = 0; i < 50; i++) sb.Append(i == 0 ? "" : ",").Append("{\"id\":\"V" + ((n / 100 + i) % 1000000).ToString("D10") + "\",\"snippet\":{\"title\":\"とても長い題名の配信アーカイブ 【雑談】 その " + i + "\",\"liveBroadcastContent\":\"" + (i == 0 && n % 200 < 60 ? "upcoming" : "none") + "\"}}");
                     b = sb + "]}";
                 }
-                else b = "{\"items\":[{\"id\":\"UC" + new string('a', 22) + "\",\"snippet\":{\"title\":\"試験チャンネル\"},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUtest\"}}}]}";
+                else b = "{\"items\":[{\"id\":\"UC" + new string('a', 22) + "\",\"snippet\":{\"title\":\"試験チャンネル\",\"thumbnails\":{\"default\":{\"url\":\"" + Base + "/icon\"}}},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUtest\"}}}]}";
                 byte[] d = Encoding.UTF8.GetBytes(b);
                 c.Response.OutputStream.Write(d, 0, d.Length); c.Response.Close();
             }
@@ -91,24 +99,31 @@ namespace LiveOpener
                     app = new TrayApp(show, true, false);
                     foreach (string f in new string[] { "toldTray", "toldFail" }) typeof(TrayApp).GetField(f, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(app, true);   // 通知は出さない
                     bool go = true;
-                    app.Changed += delegate { checks++; if (checks % Day == 0) app.Cfg.Channels[0].InfoAt = 0; if (go) app.CheckNow(); };
+                    Dictionary<string, DateTime> asked = (Dictionary<string, DateTime>)typeof(TrayApp).GetField("infoAsked", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(app);
+                    app.Changed += delegate { checks++; if (checks % Day == 0) { app.Cfg.Channels[0].InfoAt = 0; asked.Clear(); } if (go) app.CheckNow(); };
                     RunChecks(Day);
                     long[] a = Sample("1 日分のあと"), b = a;
                     for (int d = 2; d <= 7; d++) { RunChecks(Day); Show("  片付け前"); b = Sample(d + " 日分のあと"); }
                     double cpu = (b[6] - a[6]) / (6.0 * Day);
                     go = false; Pump(300);
 
+                    // 12 件にして、開くたびに違うアイコンを取らせる（実際は 1 度取ったら使い回すので、これより軽い）
+                    for (int k = 1; k < 12; k++) { ChannelCfg x = new ChannelCfg(); x.ChannelId = "UC" + new string((char)('a' + k), 22); x.Name = "試験チャンネル " + k; x.Enabled = false; app.Cfg.Channels.Add(x); }
+                    int icons = 0;
                     long[] e = null, g = null;
                     MethodInfo close = typeof(TrayApp).GetMethod("ShowSettings");
                     for (int i = 1; i <= 220; i++)
                     {
+                        for (int k = 0; k < 12; k++) app.Cfg.Channels[k].IconUrl = Base + "/icon?" + i + "-" + k;
                         close.Invoke(app, null);
-                        Form f = Application.OpenForms[0]; f.Refresh(); Application.DoEvents(); f.Close(); Application.DoEvents();
+                        Form f = Application.OpenForms[0]; f.Refresh(); Pump(40);
+                        for (int k = 0; k < 12; k++) for (int px = 24; px <= 96; px++) if (ChannelIcon.Cached(app.Cfg.Channels[k].IconUrl, px) != null) icons++;
+                        f.Close(); Application.DoEvents();
                         if (i == 20) e = Sample("設定画面 20 回");
                         if (i == 220) { Show("  片付け前"); g = Sample("設定画面 220 回"); }
                     }
-                    Console.WriteLine("1 回の確認に使う CPU: " + cpu.ToString("0.00") + " ミリ秒 / log.txt " + new FileInfo(Store.LogPath).Length / 1024 + " KB");
-                    bool ok = b[1] - a[1] < 500 && b[0] - a[0] < 10000 && b[2] - a[2] < 30 && b[3] - a[3] < 10 && b[4] - a[4] < 10 && b[5] - a[5] < 10
+                    Console.WriteLine("1 回の確認に使う CPU: " + cpu.ToString("0.00") + " ミリ秒 / log.txt " + new FileInfo(Store.LogPath).Length / 1024 + " KB / 出したアイコン " + icons);
+                    bool ok = icons > 1000 && b[1] - a[1] < 500 && b[0] - a[0] < 10000 && b[2] - a[2] < 30 && b[3] - a[3] < 10 && b[4] - a[4] < 10 && b[5] - a[5] < 10
                         && g[1] - e[1] < 500 && g[2] - e[2] < 30 && g[3] - e[3] < 20 && g[4] - e[4] < 20;
                     Console.WriteLine(ok ? "PASS 増え続けるものは無い" : "FAIL 増え続けるものがある");
                     return ok ? 0 : 1;

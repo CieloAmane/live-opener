@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("live-opener")]
 [assembly: AssemblyProduct("live-opener")]
-[assembly: AssemblyVersion("0.0.2.0")]
+[assembly: AssemblyVersion("0.0.3.0")]
 [assembly: AssemblyInformationalVersion(LiveOpener.Updater.Current)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
@@ -80,6 +80,7 @@ namespace LiveOpener
         DateTime nextUpdateCheck = DateTime.MinValue;
         string toldVersion;
         int opening;
+        readonly Dictionary<string, DateTime> infoAsked = new Dictionary<string, DateTime>();   // 消えたチャンネルを毎分 聞き直さない
 
         public TrayApp(EventWaitHandle show, bool startInTray, bool updated)
         {
@@ -263,27 +264,30 @@ namespace LiveOpener
             List<string> stale = new List<string>();
             foreach (ChannelCfg c in Cfg.Channels)
             {
+                DateTime at;
+                bool old = string.IsNullOrEmpty(c.UploadsId) || c.IconUrl == null || Store.Now() - c.InfoAt > 7 * 86400;
+                if (old && !(infoAsked.TryGetValue(c.ChannelId, out at) && DateTime.Now - at < TimeSpan.FromDays(1))) stale.Add(c.ChannelId);
                 if (!c.Enabled) continue;
                 ChannelInfo i = new ChannelInfo(); i.Id = c.ChannelId; i.UploadsId = c.UploadsId; chans.Add(i);
-                if (string.IsNullOrEmpty(c.UploadsId) || Store.Now() - c.InfoAt > 7 * 86400) stale.Add(c.ChannelId);
             }
-            if (chans.Count == 0) return;
+            if (chans.Count == 0 && stale.Count == 0) return;
             checking = true;
             YouTubeApi api = Api();
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Dictionary<string, LiveState> r = null; Exception err = null;
-                List<ChannelInfo> fresh = new List<ChannelInfo>();
+                List<ChannelInfo> fresh = new List<ChannelInfo>(); bool asked = false;
                 try
                 {
                     for (int i = 0; i < stale.Count; i += 50)
                         fresh.AddRange(api.Channels("id=" + string.Join(",", stale.GetRange(i, Math.Min(50, stale.Count - i)).ToArray())));
+                    asked = true;
                     foreach (ChannelInfo f in fresh) foreach (ChannelInfo c in chans) if (c.Id == f.Id) c.UploadsId = f.UploadsId;
                     chans.RemoveAll(delegate(ChannelInfo c) { return string.IsNullOrEmpty(c.UploadsId); });
                     r = api.Check(chans);
                 }
                 catch (Exception ex) { err = ex; }
-                Ui(delegate { checking = false; Remember(fresh); if (err != null) Failed(err); else Apply(r); });
+                Ui(delegate { checking = false; if (asked) foreach (string id in stale) infoAsked[id] = DateTime.Now; Remember(fresh); if (err != null) Failed(err); else Apply(r); });
             });
         }
 
@@ -291,7 +295,7 @@ namespace LiveOpener
         {
             if (fresh.Count == 0) return;
             foreach (ChannelInfo f in fresh) foreach (ChannelCfg c in Cfg.Channels)
-                if (c.ChannelId == f.Id) { c.Name = f.Name; c.UploadsId = f.UploadsId; c.InfoAt = Store.Now(); }
+                if (c.ChannelId == f.Id) { c.Name = f.Name; c.UploadsId = f.UploadsId; c.IconUrl = f.IconUrl; c.InfoAt = Store.Now(); }
             Store.Save(Cfg);
         }
 

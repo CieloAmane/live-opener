@@ -16,7 +16,8 @@ namespace LiveOpener
         public string Mode;        // "max" = 最大化 / "full" = 動画を全画面
         public bool Enabled;
         public string UploadsId;   // アップロード一覧の ID（API から取る）
-        public long InfoAt;        // 名前と UploadsId を取った時刻（7 日ごとに取り直す）
+        public string IconUrl;     // アイコンの場所（API から取る）。null = まだ聞いていない
+        public long InfoAt;        // 名前・アイコン・UploadsId を取った時刻（7 日ごとに取り直す）
         public ChannelCfg() { UploadsId = ""; Name = ""; ChannelId = ""; MonitorId = ""; Mode = "max"; Enabled = true; }
     }
 

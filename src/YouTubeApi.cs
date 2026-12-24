@@ -21,7 +21,7 @@ namespace LiveOpener
         public string Reason;       // Unknown の時の理由
     }
 
-    public class ChannelInfo { public string Id; public string Name; public string UploadsId; }
+    public class ChannelInfo { public string Id; public string Name; public string UploadsId; public string IconUrl; }
 
     public class ApiException : Exception
     {
@@ -99,10 +99,10 @@ namespace LiveOpener
         public List<ChannelInfo> Channels(string filter)
         {
             List<ChannelInfo> l = new List<ChannelInfo>();
-            foreach (object o in Items(Call("channels", "part=snippet,contentDetails&maxResults=50&" + filter + "&fields=items(id,snippet(title),contentDetails(relatedPlaylists(uploads)))")))
+            foreach (object o in Items(Call("channels", "part=snippet,contentDetails&maxResults=50&" + filter + "&fields=items(id,snippet(title,thumbnails(default(url))),contentDetails(relatedPlaylists(uploads)))")))
             {
                 ChannelInfo c = new ChannelInfo();
-                c.Id = Str(o, "id"); c.Name = Str(o, "snippet", "title"); c.UploadsId = Str(o, "contentDetails", "relatedPlaylists", "uploads");
+                c.Id = Str(o, "id"); c.Name = Str(o, "snippet", "title"); c.UploadsId = Str(o, "contentDetails", "relatedPlaylists", "uploads"); c.IconUrl = Str(o, "snippet", "thumbnails", "default", "url");
                 l.Add(c);
             }
             return l;

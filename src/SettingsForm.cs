@@ -22,7 +22,10 @@ namespace LiveOpener
         readonly Button upBtn;
         readonly Dictionary<string, Label> stateLabels = new Dictionary<string, Label>();
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
-        const int W = 720;
+        readonly Dictionary<string, PictureBox> pics = new Dictionary<string, PictureBox>();
+        readonly Label listHead;
+        readonly Panel low = new Panel();   // 一覧より下の部分。一覧の高さに合わせて動く
+        const int W = 900, Top0 = 112, LowH = 188, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
 
         int S(int px) { return (int)Math.Round(px * k); }
 
@@ -38,84 +41,89 @@ namespace LiveOpener
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(S(W), S(626));
+            ClientSize = new Size(S(W), S(600));   // 高さは Rebuild で決まる
 
             Label h = Text1("配信が始まったら、選んだ画面に Chrome で開きます", 12.5F, FontStyle.Bold);
-            h.SetBounds(S(24), S(18), S(W - 48 - 250), S(30));
+            h.SetBounds(S(24), S(12), S(W - 48 - 250), S(30));
             Controls.Add(h);
             verLink = Link("", delegate { app.CheckUpdate(true); });
             verLink.TextAlign = ContentAlignment.MiddleRight;
-            verLink.SetBounds(S(W - 24 - 240), S(18), S(240), S(30));
+            verLink.SetBounds(S(W - 24 - 240), S(12), S(240), S(30));
             Controls.Add(verLink);
             upBtn = Btn("", true);
-            upBtn.SetBounds(S(W - 24 - 180), S(16), S(180), S(34));
+            upBtn.SetBounds(S(W - 24 - 180), S(10), S(180), S(32));
             upBtn.Click += delegate { app.DoUpdate(); };
             Controls.Add(upBtn);
 
-            list.SetBounds(S(24), S(58), S(W - 48), S(196));
+            Label a = Text1("チャンネルの URL", 10F, FontStyle.Regular);
+            a.SetBounds(S(24), S(49), S(124), S(28));
+            Controls.Add(a);
+            urlBox.SetBounds(S(150), S(50), S(W - 24 - 110 - 10 - 150), S(28));
+            urlBox.BorderStyle = BorderStyle.FixedSingle;
+            urlBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Add(); } };
+            Controls.Add(urlBox);
+            addBtn = Btn("登録する", false);
+            addBtn.SetBounds(S(W - 24 - 110), S(48), S(110), S(31));
+            addBtn.Click += delegate { Add(); };
+            Controls.Add(addBtn);
+
+            listHead = Text1("", 10.5F, FontStyle.Bold);
+            listHead.SetBounds(S(24), S(85), S(210), S(24));
+            Controls.Add(listHead);
+            msg.SetBounds(S(238), S(85), S(W - 24 - 238), S(24));
+            msg.ForeColor = Accent; msg.TextAlign = ContentAlignment.MiddleRight; msg.AutoEllipsis = true;
+            Controls.Add(msg);
+            list.Location = new Point(S(24), S(Top0));
             list.AutoScroll = true;
             list.FlowDirection = FlowDirection.TopDown;
             list.WrapContents = false;
             Controls.Add(list);
-
-            Label a = Text1("見張るチャンネルを足す（チャンネルの URL を貼る）", 10F, FontStyle.Regular);
-            a.SetBounds(S(24), S(264), S(W - 48), S(22));
-            Controls.Add(a);
-            urlBox.SetBounds(S(24), S(289), S(W - 48 - 100), S(28));
-            urlBox.BorderStyle = BorderStyle.FixedSingle;
-            urlBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Add(); } };
-            Controls.Add(urlBox);
-            addBtn = Btn("足す", false);
-            addBtn.SetBounds(S(W - 24 - 90), S(287), S(90), S(31));
-            addBtn.Click += delegate { Add(); };
-            Controls.Add(addBtn);
-            msg.SetBounds(S(24), S(320), S(W - 48), S(22));
-            msg.ForeColor = Accent;
-            Controls.Add(msg);
+            low.Size = new Size(S(W), S(LowH));
+            Controls.Add(low);
 
             Label kl = Text1("YouTube の API キー", 10F, FontStyle.Regular);
-            kl.SetBounds(S(24), S(350), S(200), S(22));
-            Controls.Add(kl);
+            kl.SetBounds(S(24), S(0), S(140), S(32));
+            low.Controls.Add(kl);
+            keyMsg.SetBounds(S(168), S(0), S(W - 24 - 150 - 10 - 168), S(32)); keyMsg.TextAlign = ContentAlignment.MiddleLeft;
+            low.Controls.Add(keyMsg);
             keyBtn = Btn("キーを用意する", false);
-            keyBtn.SetBounds(S(W - 24 - 150), S(362), S(150), S(34));
+            keyBtn.SetBounds(S(W - 24 - 150), S(0), S(150), S(32));
             keyBtn.Click += delegate { ShowKeyGuide(); };
-            Controls.Add(keyBtn);
-            keyMsg.SetBounds(S(24), S(374), S(W - 48 - 160), S(22));
-            Controls.Add(keyMsg);
+            low.Controls.Add(keyBtn);
 
             Panel cp = new Panel();
-            cp.BackColor = Soft; cp.SetBounds(S(24), S(408), S(W - 48), S(120));
-            Controls.Add(cp);
+            cp.BackColor = Soft; cp.SetBounds(S(24), S(38), S(W - 48), S(80));
+            low.Controls.Add(cp);
             CheckBox agree = new CheckBox();
-            agree.Text = "下の 3 つに同意し、見張るチャンネルの配信が始まったら、その都度の確認なしに\n自動で開いて再生することを許可します";
+            agree.Text = "下の 3 つに同意し、見張るチャンネルの配信が始まったら、その都度の確認なしに自動で開いて再生することを許可します";
             agree.CheckAlign = ContentAlignment.TopLeft; agree.TextAlign = ContentAlignment.TopLeft;
             agree.Checked = app.Cfg.Consented;
-            agree.SetBounds(S(14), S(10), S(W - 48 - 28), S(48));
+            agree.SetBounds(S(14), S(7), S(W - 48 - 28), S(24));
             cp.Controls.Add(agree);
             LinkLabel l1 = Link("YouTube 利用規約", delegate { OpenUrl("https://www.youtube.com/t/terms"); });
             LinkLabel l2 = Link("Google プライバシーポリシー", delegate { OpenUrl("http://www.google.com/policies/privacy"); });
             LinkLabel l3 = Link("このアプリのプライバシーポリシー", delegate { OpenDoc("PRIVACY.txt"); });
-            l1.SetBounds(S(32), S(60), S(130), S(22)); l2.SetBounds(S(168), S(60), S(190), S(22)); l3.SetBounds(S(366), S(60), S(240), S(22));
+            l1.SetBounds(S(32), S(31), S(130), S(22)); l2.SetBounds(S(168), S(31), S(190), S(22)); l3.SetBounds(S(366), S(31), S(240), S(22));
             cp.Controls.Add(l1); cp.Controls.Add(l2); cp.Controls.Add(l3);
-            Label src = Text1("このアプリは YouTube API Services を使い、チャンネル名と配信の状態を YouTube から取得しています。", 9F, FontStyle.Regular);
-            src.ForeColor = Sub; src.SetBounds(S(32), S(88), S(W - 48 - 46), S(22));
+            Label src = Text1("このアプリは YouTube API Services を使い、チャンネル名・アイコン・配信の状態を YouTube から取得しています。", 9F, FontStyle.Regular);
+            src.ForeColor = Sub; src.SetBounds(S(32), S(54), S(W - 48 - 46), S(20));
             cp.Controls.Add(src);
 
             CheckBox auto = new CheckBox();
             auto.Text = "PC を起動したら自動で見張りを始める";
             auto.Checked = app.Cfg.AutoStart;
-            auto.SetBounds(S(24), S(536), S(330), S(26));
+            auto.SetBounds(S(24), S(125), S(310), S(26));
             auto.CheckedChanged += delegate
             {
                 app.Cfg.AutoStart = auto.Checked;
                 Store.Save(app.Cfg);
                 if (app.Cfg.Started) Store.ApplyAutoStart(auto.Checked);
             };
-            Controls.Add(auto);
+            low.Controls.Add(auto);
 
             // YouTube API の公式ロゴ。形も色も変えず、周りの余白だけ詰めて出す
             PictureBox logo = new PictureBox();
-            logo.SetBounds(S(W - 24 - 193), S(533), S(193), S(36));
+            logo.SetBounds(S(W - 24 - 310 - 14 - 193), S(134), S(193), S(36));
             logo.Cursor = Cursors.Hand; logo.AccessibleName = "Developed with YouTube";
             if (logoImg == null) logoImg = new Bitmap(typeof(SettingsForm).Assembly.GetManifestResourceStream("logo.png"));
             logo.Paint += delegate(object o, PaintEventArgs e)
@@ -124,18 +132,18 @@ namespace LiveOpener
                 e.Graphics.DrawImage(logoImg, logo.ClientRectangle, new Rectangle(84, 74, 536, 100), GraphicsUnit.Pixel);
             };
             logo.Click += delegate { OpenUrl("https://www.youtube.com/"); };
-            Controls.Add(logo);
+            low.Controls.Add(logo);
 
-            status.SetBounds(S(24), S(568), S(330), S(44));
+            status.SetBounds(S(24), S(152), S(330), S(24)); status.AutoEllipsis = true;
             status.ForeColor = Sub;
-            Controls.Add(status);
+            low.Controls.Add(status);
 
             Button num = Btn("画面の番号を表示", false);
-            num.SetBounds(S(W - 24 - 150 - 10 - 150), S(574), S(150), S(34));
+            num.SetBounds(S(W - 24 - 150 - 10 - 150), S(135), S(150), S(34));
             num.Click += delegate { NumberOverlay.ShowAll(); };
-            Controls.Add(num);
+            low.Controls.Add(num);
             Button ok = Btn(app.Cfg.Started ? "閉じる" : "見張りを始める", true);
-            ok.SetBounds(S(W - 24 - 150), S(574), S(150), S(34));
+            ok.SetBounds(S(W - 24 - 150), S(135), S(150), S(34));
             ok.Click += delegate { if (!app.Cfg.Started) app.Begin(); Close(); };
             okBtn = ok;
             agree.CheckedChanged += delegate
@@ -145,7 +153,7 @@ namespace LiveOpener
                 if (!agree.Checked && app.Cfg.Started) app.StopWatching();
                 Refresh2();
             };
-            Controls.Add(ok);
+            low.Controls.Add(ok);
 
             Rebuild();
             app.Changed += Refresh2;
@@ -237,42 +245,67 @@ namespace LiveOpener
 
         void Rebuild()
         {
-            list.SuspendLayout();
+            int n = app.Cfg.Channels.Count, row = S(RowH) + S(Gap);
+            // 10 件まで並べ、それより多い分は一覧の中で回して見る。画面が低い時は入る数だけ
+            Rectangle wa = (Visible ? Screen.FromControl(this) : Screen.FromPoint(Cursor.Position)).WorkingArea;
+            int fit = (wa.Height - SizeFromClientSize(Size.Empty).Height - S(Top0) - S(8) - S(LowH)) / row;
+            int rows = Math.Max(2, Math.Min(n, Math.Min(MaxRows, fit)));
+            int w = W - 48 - (n > rows ? 22 : 0);
+            int y = -list.AutoScrollPosition.Y;
+            bool added = n > list.Controls.Count && list.Controls.Count > 0;
+            SuspendLayout(); list.SuspendLayout();
             while (list.Controls.Count > 0) list.Controls[0].Dispose();
-            stateLabels.Clear();
+            stateLabels.Clear(); pics.Clear();
+            list.Size = new Size(S(W - 48), row * rows);
+            low.Top = list.Bottom + S(8);
+            ClientSize = new Size(S(W), low.Bottom);
+            if (Visible && Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
             List<MonitorItem> mons = Monitors.All();
-            foreach (ChannelCfg c in app.Cfg.Channels) list.Controls.Add(Row(c, mons));
-            if (app.Cfg.Channels.Count == 0)
+            foreach (ChannelCfg c in app.Cfg.Channels) list.Controls.Add(Row(c, mons, w));
+            if (n == 0)
             {
-                Label l = Text1("見張るチャンネルがありません。下の欄に URL を貼って足してください。", 10F, FontStyle.Regular);
-                l.Size = new Size(S(W - 80), S(40));
+                Label l = Text1("まだ登録がありません。上の欄に URL を貼って登録してください。", 10F, FontStyle.Regular);
+                l.Size = new Size(S(w), S(RowH)); l.Margin = Padding.Empty;
                 list.Controls.Add(l);
             }
-            list.ResumeLayout();
+            list.ResumeLayout(); ResumeLayout();
+            if (added) list.ScrollControlIntoView(list.Controls[n - 1]);   // 登録した 1 件が見える所まで送る
+            else list.AutoScrollPosition = new Point(0, y);
             Refresh2();
         }
 
-        Panel Row(ChannelCfg c, List<MonitorItem> mons)
+        Panel Row(ChannelCfg c, List<MonitorItem> mons, int w)
         {
-            int w = W - 48 - 22;
             Panel p = new Panel();
-            p.BackColor = Card; p.Size = new Size(S(w), S(86)); p.Margin = new Padding(0, 0, 0, S(8));
+            p.BackColor = Card; p.Size = new Size(S(w), S(RowH)); p.Margin = new Padding(0, 0, 0, S(Gap));
             p.Paint += delegate(object s, PaintEventArgs e) { using (Pen pen = new Pen(Line)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); };
 
             CheckBox en = new CheckBox();
-            en.Text = c.Name; en.Checked = c.Enabled; en.UseMnemonic = false; en.AutoEllipsis = true;
-            en.Font = F(10.5F, FontStyle.Bold);
-            en.SetBounds(S(14), S(9), S(w - 14 - 230), S(26));
+            en.Checked = c.Enabled; en.AccessibleName = c.Name + " を見張る";
+            en.SetBounds(S(12), S(11), S(18), S(20));
             en.CheckedChanged += delegate { c.Enabled = en.Checked; Store.Save(app.Cfg); Refresh2(); app.CheckNow(); };
             p.Controls.Add(en);
 
-            Label st = Text1("", 9.5F, FontStyle.Regular);
-            st.TextAlign = ContentAlignment.MiddleRight;
-            st.SetBounds(S(w - 214), S(9), S(200), S(26));
+            // アイコン。取れるまでと取れない時は、名前の 1 文字目を出しておく
+            PictureBox pic = new PictureBox();
+            pic.SetBounds(S(36), S((RowH - IconPx) / 2), S(IconPx), S(IconPx)); pic.BackColor = Soft;
+            pic.Paint += delegate(object s, PaintEventArgs e)
+            {
+                if (pic.Image == null && c.Name.Length > 0) TextRenderer.DrawText(e.Graphics, System.Globalization.StringInfo.GetNextTextElement(c.Name), F(12F, FontStyle.Bold), pic.ClientRectangle, Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            };
+            p.Controls.Add(pic);
+            pics[c.ChannelId] = pic;
+
+            int xDel = w - 10 - 48, xTest = xDel - 6 - 92, xMode = xTest - 8 - 124, xMon = xMode - 8 - 215;
+            Label name = Text1(c.Name, 10F, FontStyle.Bold);
+            name.SetBounds(S(76), S(2), S(xMon - 8 - 76), S(21));
+            p.Controls.Add(name);
+            Label st = Text1("", 9F, FontStyle.Regular);
+            st.SetBounds(S(76), S(22), S(xMon - 8 - 76), S(17));
             p.Controls.Add(st);
             stateLabels[c.ChannelId] = st;
 
-            ComboBox mon = Combo(S(14), S(230));
+            ComboBox mon = Combo(S(xMon), S(215));
             int sel = -1;
             for (int i = 0; i < mons.Count; i++) { mon.Items.Add(mons[i]); if (mons[i].Id == c.MonitorId) sel = i; }
             if (sel < 0 && !string.IsNullOrEmpty(c.MonitorId)) { mon.Items.Add("前に選んだ画面（未接続）"); sel = mon.Items.Count - 1; }
@@ -281,14 +314,14 @@ namespace LiveOpener
             mon.SelectedIndexChanged += delegate { MonitorItem m = mon.SelectedItem as MonitorItem; if (m != null) { c.MonitorId = m.Id; Store.Save(app.Cfg); } };
             p.Controls.Add(mon);
 
-            ComboBox mode = Combo(S(254), S(180));
+            ComboBox mode = Combo(S(xMode), S(124));
             mode.Items.Add("窓を最大化"); mode.Items.Add("動画を全画面");
             mode.SelectedIndex = c.Mode == "full" ? 1 : 0;
             mode.SelectedIndexChanged += delegate { c.Mode = mode.SelectedIndex == 1 ? "full" : "max"; Store.Save(app.Cfg); };
             p.Controls.Add(mode);
 
             Button test = Btn("試しに開く", false);
-            test.SetBounds(S(w - 14 - 64 - 8 - 104), S(45), S(104), S(30));
+            test.SetBounds(S(xTest), S(6), S(92), S(30));
             test.Click += delegate
             {
                 test.Enabled = false;
@@ -296,7 +329,7 @@ namespace LiveOpener
             };
             p.Controls.Add(test);
             Button del = Btn("外す", false);
-            del.SetBounds(S(w - 14 - 64), S(45), S(64), S(30));
+            del.SetBounds(S(xDel), S(6), S(48), S(30));
             del.Click += delegate
             {
                 if (MessageBox.Show(this, c.Name + "\nを見張りから外しますか？", "live-opener", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
@@ -310,14 +343,31 @@ namespace LiveOpener
         {
             ComboBox b = new NoWheelCombo();
             b.DropDownStyle = ComboBoxStyle.DropDownList;
-            b.SetBounds(x, S(46), w, S(28));
+            b.SetBounds(x, S(8), w, S(28));
             return b;
+        }
+
+        void LoadIcon(ChannelCfg c)
+        {
+            PictureBox pic; int px = S(IconPx); string url = c.IconUrl;
+            if (string.IsNullOrEmpty(url) || !pics.TryGetValue(c.ChannelId, out pic) || (string)pic.Tag == url) return;
+            pic.Tag = url;
+            Bitmap have = ChannelIcon.Cached(url, px);
+            if (have != null) { pic.Image = have; return; }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Bitmap b = ChannelIcon.Load(url, px);
+                if (b == null) return;
+                try { BeginInvoke((Action)delegate { ChannelIcon.Keep(url, px, b); if (!pic.IsDisposed) pic.Image = b; }); } catch (InvalidOperationException) { }
+            });
         }
 
         void Refresh2()
         {
+            listHead.Text = "登録済みチャンネル（" + app.Cfg.Channels.Count + "）";
             foreach (ChannelCfg c in app.Cfg.Channels)
             {
+                LoadIcon(c);
                 Label l; LiveState s;
                 if (!stateLabels.TryGetValue(c.ChannelId, out l)) continue;
                 bool has = app.States.TryGetValue(c.ChannelId, out s);
@@ -359,11 +409,11 @@ namespace LiveOpener
             if (info == null) { msg.Text = err; return; }
             foreach (ChannelCfg c in app.Cfg.Channels) if (c.ChannelId == info.Id) { msg.Text = "もう入っています: " + c.Name; return; }
             ChannelCfg n = new ChannelCfg();
-            n.ChannelId = info.Id; n.Name = info.Name; n.UploadsId = info.UploadsId; n.InfoAt = Store.Now();
+            n.ChannelId = info.Id; n.Name = info.Name; n.UploadsId = info.UploadsId; n.IconUrl = info.IconUrl; n.InfoAt = Store.Now();
             if (app.Cfg.Channels.Count > 0) { n.MonitorId = app.Cfg.Channels[0].MonitorId; n.Mode = app.Cfg.Channels[0].Mode; }
             app.Cfg.Channels.Add(n);
             Store.Save(app.Cfg);
-            urlBox.Text = ""; msg.Text = "足しました: " + info.Name;
+            urlBox.Text = ""; msg.Text = "登録しました: " + info.Name;
             Rebuild();
             app.CheckNow();
         }
