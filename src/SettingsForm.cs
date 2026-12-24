@@ -25,7 +25,7 @@ namespace LiveOpener
         readonly Dictionary<string, PictureBox> pics = new Dictionary<string, PictureBox>();
         readonly Label listHead;
         readonly Panel low = new Panel();   // 一覧より下の部分。一覧の高さに合わせて動く
-        const int W = 900, Top0 = 112, LowH = 188, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
+        const int W = 900, Top0 = 112, LowH = 198, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
 
         int S(int px) { return (int)Math.Round(px * k); }
 
@@ -134,7 +134,7 @@ namespace LiveOpener
             logo.Click += delegate { OpenUrl("https://www.youtube.com/"); };
             low.Controls.Add(logo);
 
-            status.SetBounds(S(24), S(152), S(330), S(24)); status.AutoEllipsis = true;
+            status.SetBounds(S(24), S(151), S(330), S(42)); status.AutoEllipsis = true;
             status.ForeColor = Sub;
             low.Controls.Add(status);
 

@@ -105,6 +105,7 @@ namespace LiveOpener
             Set("videos", Items("{\"snippet\":{\"channelId\":\"" + CH + "\"}}"));
             Set("channels", Items("{\"id\":\"" + CH + "\",\"snippet\":{\"title\":\"名前\"},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUx\"}}}"));
             Is("動画の URL から足す", api.Resolve("https://youtu.be/DDDDDDDDDDD?si=a").UploadsId, "UUx");
+            Is("見張りが全部オフ", api.Check(new List<ChannelInfo>()).Count, 0);
             Is("アイコンの無いチャンネル", api.Resolve("https://youtu.be/DDDDDDDDDDD").IconUrl, "");
             Set("channels", Items("{\"id\":\"" + CH + "\",\"snippet\":{\"title\":\"名前\",\"thumbnails\":{\"default\":{\"url\":\"https://yt3.ggpht.com/a=s88\"}}},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUx\"}}}"));
             Is("アイコンの場所", api.Resolve("@a").IconUrl, "https://yt3.ggpht.com/a=s88");
