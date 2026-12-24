@@ -130,26 +130,33 @@ namespace LiveOpener
                 if (calls * 86400.0 / YouTubeApi.SafeInterval(n) > 9000.01) ok = false;
             }
             Is("60 チャンネルまで 1 日の枠に収まる", ok, true); Is("1 チャンネルは 60 秒おき", YouTubeApi.SafeInterval(1), 60);
+            // 窓の題名
+            Is("窓 その配信", Browser.IsVideoWindow("雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(3) 雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(1) 歌 - YouTube - Google Chrome", "(1) 歌"), true);
+            Is("窓 同じ言葉を含むだけ", Browser.IsVideoWindow("今日の雑談メモ - Google ドキュメント - Google Chrome", "雑談") || Browser.IsVideoWindow("【切り抜き】雑談 - YouTube - Google Chrome", "雑談") || Browser.IsVideoWindow("雑談まとめ - YouTube - Google Chrome", "雑談"), false);
+            Is("チャンネル ID の形", ChannelCfg.ValidId(CH) && !ChannelCfg.ValidId(CH + "\n") && !ChannelCfg.ValidId("UC1&key=x") && !ChannelCfg.ValidId(null), true);
             // 更新
             Func<string, UpdateInfo> latest = delegate(string now) { return new Updater(b, b + "/", now).Latest(); };
-            string sha = new string('a', 64), name = "live-opener-0.10.zip", url = b + "/dl/" + name;
-            Func<string, string, string, string, string> rel = delegate(string tag, string n, string link, string digest) { return "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"" + n + "\",\"browser_download_url\":\"" + link + "\",\"digest\":" + digest + "}]}"; };
-            Set("releases/latest", rel("v0.10", name, url, "\"sha256:" + sha + "\""));
-            Is("新しい版を見つける（0.09 → 0.10）", latest("0.09").Version, "0.10"); Is("照合する値", latest("0.09").Sha256, sha);
-            Is("同じ版なら何もしない", latest("0.10"), null); Is("古い版には戻さない", latest("0.11"), null);
-            Set("releases/latest", rel("nightly", name, url, "null")); Is("知らない形のタグは無視", latest("0.09"), null);
-            Set("releases/latest", 404, "{}"); Is("Releases が無い", latest("0.09"), null);
-            Set("releases/latest", 403, "{}"); Is("GitHub のエラー", Err(delegate { latest("0.09"); }), "GitHub がエラーを返しました（403）");
-            const string NoFile = "新しい版 0.10 のファイルが見つかりません";
-            Set("releases/latest", rel("v0.10", name, url, "null")); Is("照合する値が無ければ断る", Err(delegate { latest("0.09"); }), NoFile);
-            Set("releases/latest", rel("v0.10", "other.zip", url, "\"sha256:" + sha + "\"")); Is("名前の違うファイルは使わない", Err(delegate { latest("0.09"); }), NoFile);
-            Set("releases/latest", rel("v0.10", name, "https://evil.example/" + name, "\"sha256:" + sha + "\"")); Is("別の場所のファイルは使わない", Err(delegate { latest("0.09"); }), NoFile);
+            string sha = new string('a', 64), name = "live-opener-1.0.10.zip", url = b + "/dl/" + name;
+            Func<string, string, string, string, string> rel = delegate(string tag, string n, string link, string digest) { return "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"" + n + "\",\"browser_download_url\":\"" + link + "\",\"digest\":" + digest + "}],\"body\":\"## 1.0.10\\r\\n- **速く** `x`\\r\\n\"}"; };
+            Set("releases/latest", rel("v1.0.10", name, url, "\"sha256:" + sha + "\""));
+            Is("新しい版を見つける（1.0.9 → 1.0.10）", latest("1.0.9").Version, "1.0.10"); Is("更新内容", latest("1.0.9").Notes, "1.0.10\n- 速く x"); Is("照合する値", latest("1.0.9").Sha256, sha);
+            Is("同じ版なら何もしない", latest("1.0.10"), null); Is("古い版には戻さない", latest("1.0.11"), null);
+            Set("releases/latest", rel("nightly", name, url, "null")); Is("知らない形のタグは無視", latest("1.0.9"), null);
+            Set("releases/latest", rel("v1.00", "live-opener-1.00.zip", b + "/dl/live-opener-1.00.zip", "\"sha256:" + sha + "\"")); Is("1.0.0 は自分（v1.00）に更新しない", latest(Updater.Current), null);
+            Set("releases/latest", rel("v1.0.1", "live-opener-1.0.1.zip", b + "/dl/live-opener-1.0.1.zip", "\"sha256:" + sha + "\"")); Is("1.0.0 から 1.0.1 を見つける", latest(Updater.Current).Version, "1.0.1");
+            Set("releases/latest", "{\"tag_name\":\"v1.0.1\",\"body\":null,\"assets\":[{\"name\":\"live-opener-1.0.1.zip\",\"browser_download_url\":\"" + b + "/dl/live-opener-1.0.1.zip\",\"digest\":\"sha256:" + sha + "\"}]}"); Is("更新内容が空でも見つける", latest(Updater.Current).Notes, "");
+            Set("releases/latest", 404, "{}"); Is("Releases が無い", latest("1.0.9"), null);
+            Set("releases/latest", 403, "{}"); Is("GitHub のエラー", Err(delegate { latest("1.0.9"); }), "GitHub がエラーを返しました（403）");
+            const string NoFile = "新しい版 1.0.10 のファイルが見つかりません";
+            Set("releases/latest", rel("v1.0.10", name, url, "null")); Is("照合する値が無ければ断る", Err(delegate { latest("1.0.9"); }), NoFile);
+            Set("releases/latest", rel("v1.0.10", "other.zip", url, "\"sha256:" + sha + "\"")); Is("名前の違うファイルは使わない", Err(delegate { latest("1.0.9"); }), NoFile);
+            Set("releases/latest", rel("v1.0.10", name, "https://evil.example/" + name, "\"sha256:" + sha + "\"")); Is("別の場所のファイルは使わない", Err(delegate { latest("1.0.9"); }), NoFile);
             string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "live-opener-test-update");
             Func<byte[], bool, string> dl = delegate(byte[] body, bool right)
             {
-                UpdateInfo u = new UpdateInfo(); u.Version = "0.10"; u.Url = url; files["/dl/" + name] = body;
+                UpdateInfo u = new UpdateInfo(); u.Version = "1.0.10"; u.Url = url; files["/dl/" + name] = body;
                 using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create()) u.Sha256 = right ? BitConverter.ToString(h.ComputeHash(body)).Replace("-", "").ToLowerInvariant() : sha;
-                return Err(delegate { new Updater(b, b + "/", "0.09").Download(u, dir, true); });
+                return Err(delegate { new Updater(b, b + "/", "1.0.9").Download(u, dir, true); });
             };
             Is("値が合わなければ断る", dl(Encoding.UTF8.GetBytes("zip"), false), "落としたファイルが壊れています");
             Is("zip でなければ断る", dl(Encoding.UTF8.GetBytes("zip"), true), "落としたファイルの中身が違います");

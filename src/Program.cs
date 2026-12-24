@@ -11,8 +11,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("live-opener")]
 [assembly: AssemblyProduct("live-opener")]
-[assembly: AssemblyVersion("0.0.3.0")]
-[assembly: AssemblyInformationalVersion(LiveOpener.Updater.Current)]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyInformationalVersion(LiveOpener.Updater.FileVersion)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace LiveOpener
@@ -96,7 +96,7 @@ namespace LiveOpener
             updateItem = new ToolStripMenuItem("", null, delegate { DoUpdate(); });
             updateItem.Visible = false;
             m.Items.Add(updateItem);
-            m.Items.Add("記録を見る", null, delegate { try { Process.Start("notepad.exe", "\"" + Store.LogPath + "\""); } catch { } });
+            m.Items.Add("記録を見る", null, delegate { try { Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + Store.LogPath + "\""); } catch (Exception ex) { Tell("記録を開けませんでした。" + ex.Message); } });
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("終了", null, delegate { Quit(); });
 

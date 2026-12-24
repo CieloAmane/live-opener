@@ -18,7 +18,7 @@ namespace LiveOpener
         readonly Button addBtn, keyBtn, okBtn;
         readonly Label keyMsg = new Label();
         readonly Label msg = new Label(), status = new Label();
-        readonly LinkLabel verLink;
+        readonly LinkLabel verLink, noteLink;
         readonly Button upBtn;
         readonly Dictionary<string, Label> stateLabels = new Dictionary<string, Label>();
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
@@ -44,7 +44,7 @@ namespace LiveOpener
             ClientSize = new Size(S(W), S(600));   // 高さは Rebuild で決まる
 
             Label h = Text1("配信が始まったら、選んだ画面に Chrome で開きます", 12.5F, FontStyle.Bold);
-            h.SetBounds(S(24), S(12), S(W - 48 - 250), S(30));
+            h.SetBounds(S(24), S(12), S(W - 48 - 270), S(30));
             Controls.Add(h);
             verLink = Link("", delegate { app.CheckUpdate(true); });
             verLink.TextAlign = ContentAlignment.MiddleRight;
@@ -54,6 +54,10 @@ namespace LiveOpener
             upBtn.SetBounds(S(W - 24 - 180), S(10), S(180), S(32));
             upBtn.Click += delegate { app.DoUpdate(); };
             Controls.Add(upBtn);
+            noteLink = Link("更新内容", delegate { if (app.NewVersion != null) ShowText(app.NewVersion.Version + " の更新内容", app.NewVersion.Notes); });
+            noteLink.TextAlign = ContentAlignment.MiddleRight;
+            noteLink.SetBounds(S(W - 24 - 180 - 8 - 70), S(12), S(70), S(30));
+            Controls.Add(noteLink);
 
             Label a = Text1("チャンネルの URL", 10F, FontStyle.Regular);
             a.SetBounds(S(24), S(49), S(124), S(28));
@@ -101,7 +105,7 @@ namespace LiveOpener
             agree.SetBounds(S(14), S(7), S(W - 48 - 28), S(24));
             cp.Controls.Add(agree);
             LinkLabel l1 = Link("YouTube 利用規約", delegate { OpenUrl("https://www.youtube.com/t/terms"); });
-            LinkLabel l2 = Link("Google プライバシーポリシー", delegate { OpenUrl("http://www.google.com/policies/privacy"); });
+            LinkLabel l2 = Link("Google プライバシーポリシー", delegate { OpenUrl("https://www.google.com/policies/privacy"); });
             LinkLabel l3 = Link("このアプリのプライバシーポリシー", delegate { OpenDoc("PRIVACY.txt"); });
             l1.SetBounds(S(32), S(31), S(130), S(22)); l2.SetBounds(S(168), S(31), S(190), S(22)); l3.SetBounds(S(366), S(31), S(240), S(22));
             cp.Controls.Add(l1); cp.Controls.Add(l2); cp.Controls.Add(l3);
@@ -202,19 +206,25 @@ namespace LiveOpener
             return l;
         }
 
-        static void OpenUrl(string u) { try { System.Diagnostics.Process.Start(u); } catch (Exception ex) { Store.Log("リンクを開けない: " + ex.Message); } }
+        // 文章の中のリンクも通るので、https のほかは開かない
+        static void OpenUrl(string u) { if (!u.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return; try { System.Diagnostics.Process.Start(u); } catch (Exception ex) { Store.Log("リンクを開けない: " + ex.Message); } }
 
         // exe に入れてある文書を窓で出す
         void OpenDoc(string name)
         {
             string body;
             using (System.IO.Stream st = typeof(SettingsForm).Assembly.GetManifestResourceStream(name))
-            using (System.IO.StreamReader sr = new System.IO.StreamReader(st, System.Text.Encoding.UTF8)) body = sr.ReadToEnd().Replace("\r\n", "\n").Replace("\n", "\r\n");
+            using (System.IO.StreamReader sr = new System.IO.StreamReader(st, System.Text.Encoding.UTF8)) body = sr.ReadToEnd();
+            ShowText("live-opener", body);
+        }
+
+        void ShowText(string title, string body)
+        {
             Form f = new Form();
-            f.Text = "live-opener"; f.Icon = Icon; f.Font = Font; f.AutoScaleMode = AutoScaleMode.None; f.StartPosition = FormStartPosition.CenterParent;
+            f.Text = title; f.Icon = Icon; f.Font = Font; f.AutoScaleMode = AutoScaleMode.None; f.StartPosition = FormStartPosition.CenterParent;
             f.ClientSize = new Size(S(640), S(520)); f.BackColor = Page; f.Padding = new Padding(S(18)); f.ShowInTaskbar = false; f.MinimizeBox = false;
             RichTextBox t = new RichTextBox();
-            t.Dock = DockStyle.Fill; t.ReadOnly = true; t.BorderStyle = BorderStyle.None; t.BackColor = Page; t.ForeColor = Ink; t.Text = body;
+            t.Dock = DockStyle.Fill; t.ReadOnly = true; t.BorderStyle = BorderStyle.None; t.BackColor = Page; t.ForeColor = Ink; t.Text = body.Replace("\r\n", "\n").Replace("\n", "\r\n");
             t.LinkClicked += delegate(object s, LinkClickedEventArgs e) { OpenUrl(e.LinkText); };
             f.Controls.Add(t);
             using (f) f.ShowDialog(this);
@@ -376,7 +386,7 @@ namespace LiveOpener
             }
             upBtn.Visible = app.NewVersion != null; verLink.Visible = !upBtn.Visible;
             if (app.NewVersion != null) upBtn.Text = app.Updating ? "更新しています…" : app.NewVersion.Version + " に更新する";
-            upBtn.Enabled = !app.Updating;
+            upBtn.Enabled = !app.Updating; noteLink.Visible = app.NewVersion != null && app.NewVersion.Notes != "";
             verLink.Text = "バージョン " + Updater.Current + "　" + (app.UpdateChecking ? "確認しています…" : app.UpdateNote != "" ? app.UpdateNote : "更新を確認");
             if (app.UpdateError != null) { msg.Text = app.UpdateError; app.UpdateError = null; }
             bool hasKey = app.Cfg.GetKey() != "";

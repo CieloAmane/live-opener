@@ -12,13 +12,14 @@ using System.Windows.Forms;
 
 namespace LiveOpener
 {
-    public class UpdateInfo { public string Version, Url, Sha256; }
+    public class UpdateInfo { public string Version, Url, Sha256, Notes; }
 
     // GitHub の Releases に新しい版があれば、落として確かめてから exe を入れ替える
-    // 公開する側の決まり: タグは v0.02 の形、zip は live-opener-0.02.zip（build.ps1 が作る）
+    // 公開する側の決まり: タグは v1.0.1 の形、zip は live-opener-1.0.1.zip（build.ps1 が作る）
+    // 1.0.0 だけは、タグ v1.00・zip live-opener-1.00.zip。0.02 と 0.03 が「0.00」の形しか探せず、exe の製品バージョンとも照合するため
     public class Updater
     {
-        public const string Current = "0.03";
+        public const string Current = "1.0.0", FileVersion = "1.00";   // 次の版からは、2 つとも同じ番号にする
         public const string DefaultBase = "https://api.github.com/repos/CieloAmane/live-opener";
         const string DefaultFiles = "https://github.com/CieloAmane/live-opener/releases/download/", ExeName = "live-opener.exe";
         const int MaxBytes = 20 * 1024 * 1024;
@@ -40,9 +41,9 @@ namespace LiveOpener
             }
             object j;
             try { j = new JavaScriptSerializer().DeserializeObject(body); } catch (ArgumentException) { throw new Exception("GitHub の応答が読めません"); }
-            Match m = Regex.Match(YouTubeApi.Str(j, "tag_name"), "^v([0-9]{1,4}\\.[0-9]{2})$");
+            Match m = Regex.Match(YouTubeApi.Str(j, "tag_name"), "^v([0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4})$");
             if (!m.Success || new Version(m.Groups[1].Value) <= new Version(current)) return null;
-            UpdateInfo u = new UpdateInfo(); u.Version = m.Groups[1].Value;
+            UpdateInfo u = new UpdateInfo(); u.Version = m.Groups[1].Value; u.Notes = PlainNotes(YouTubeApi.Str(j, "body"));
             foreach (object a in YouTubeApi.List(YouTubeApi.Get(j, "assets")))
             {
                 if (YouTubeApi.Str(a, "name") != "live-opener-" + u.Version + ".zip") continue;
@@ -51,6 +52,13 @@ namespace LiveOpener
                 if (d.Success && u.Url.StartsWith(files, StringComparison.Ordinal)) { u.Sha256 = d.Groups[1].Value; return u; }
             }
             throw new Exception("新しい版 " + u.Version + " のファイルが見つかりません");
+        }
+
+        // Releases に書いた文章から、飾りの記号を外す
+        public static string PlainNotes(string s)
+        {
+            s = Regex.Replace(s.Replace("\r\n", "\n"), "^#+ +", "", RegexOptions.Multiline).Replace("**", "").Replace("`", "").Trim();
+            return s.Length > 20000 ? s.Substring(0, 20000) + "…" : s;
         }
 
         // 落とす → GitHub の SHA-256 と照合 → exe を取り出す → 版の番号を確かめる → このPC で動くかを試す

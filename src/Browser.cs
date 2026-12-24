@@ -170,6 +170,13 @@ namespace LiveOpener
             return Norm(sb.ToString());
         }
 
+        // 窓の題名は「題名 - YouTube - Google Chrome」。通知があると頭に「(3) 」が付く
+        // 含むかどうかで見ると、「雑談」のような短い題名で別の窓と取り違える
+        public static bool IsVideoWindow(string window, string title)
+        {
+            return Regex.Replace(window, "^\\([0-9]+\\+?\\) ", "").StartsWith(title + " - YouTube", StringComparison.Ordinal) || window.StartsWith(title + " - YouTube", StringComparison.Ordinal);
+        }
+
         static List<IntPtr> ChromeWindows()
         {
             HashSet<uint> pids = new HashSet<uint>();
@@ -220,7 +227,7 @@ namespace LiveOpener
             HashSet<IntPtr> before = new HashSet<IntPtr>(ChromeWindows());
             if (title.Length > 0)
                 foreach (IntPtr h in before)
-                    if (TitleOf(h).Contains(title)) return OpenResult.AlreadyShowing;
+                    if (IsVideoWindow(TitleOf(h), title)) return OpenResult.AlreadyShowing;
 
             IntPtr prev = Native.GetForegroundWindow();
             ProcessStartInfo si = new ProcessStartInfo(chrome, (string.IsNullOrEmpty(extraArgs) ? "" : extraArgs + " ") + "--new-window \"" + url + "\"");
@@ -254,7 +261,7 @@ namespace LiveOpener
                 {
                     if (before.Contains(h)) continue;
                     string t = TitleOf(h);
-                    if (title.Length > 0 && t.Contains(title)) return h;
+                    if (title.Length > 0 && IsVideoWindow(t, title)) return h;
                     if (t.Contains("YouTube") && title.Length == 0) return h;
                     if (first == IntPtr.Zero) first = h;
                 }
@@ -286,7 +293,7 @@ namespace LiveOpener
         static bool FullScreen(IntPtr win, MonitorItem mon, string title)
         {
             Stopwatch sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 20000 && !(title.Length > 0 ? TitleOf(win).Contains(title) : TitleOf(win).Contains("YouTube"))) Thread.Sleep(250);
+            while (sw.ElapsedMilliseconds < 20000 && !(title.Length > 0 ? IsVideoWindow(TitleOf(win), title) : TitleOf(win).Contains("YouTube"))) Thread.Sleep(250);
             Thread.Sleep(2500);   // プレイヤーの準備を待つ
             for (int i = 0; i < 4; i++)
             {

@@ -112,15 +112,15 @@ namespace LiveOpener
                     int icons = 0;
                     long[] e = null, g = null;
                     MethodInfo close = typeof(TrayApp).GetMethod("ShowSettings");
-                    for (int i = 1; i <= 220; i++)
+                    for (int i = 1; i <= 300; i++)
                     {
                         for (int k = 0; k < 12; k++) app.Cfg.Channels[k].IconUrl = Base + "/icon?" + i + "-" + k;
                         close.Invoke(app, null);
                         Form f = Application.OpenForms[0]; f.Refresh(); Pump(40);
                         for (int k = 0; k < 12; k++) for (int px = 24; px <= 96; px++) if (ChannelIcon.Cached(app.Cfg.Channels[k].IconUrl, px) != null) icons++;
                         f.Close(); Application.DoEvents();
-                        if (i == 20) e = Sample("設定画面 20 回");
-                        if (i == 220) { Show("  片付け前"); g = Sample("設定画面 220 回"); }
+                        if (i == 100) e = Sample("設定画面 100 回");   // 100 回くらいまでは、Windows 側の部品が出そろうまで増える
+                        if (i == 300) { Show("  片付け前"); g = Sample("設定画面 300 回"); }
                     }
                     Console.WriteLine("1 回の確認に使う CPU: " + cpu.ToString("0.00") + " ミリ秒 / log.txt " + new FileInfo(Store.LogPath).Length / 1024 + " KB / 出したアイコン " + icons);
                     bool ok = icons > 1000 && b[1] - a[1] < 500 && b[0] - a[0] < 10000 && b[2] - a[2] < 30 && b[3] - a[3] < 10 && b[4] - a[4] < 10 && b[5] - a[5] < 10

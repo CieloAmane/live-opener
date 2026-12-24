@@ -18,6 +18,7 @@ namespace LiveOpener
         public string UploadsId;   // アップロード一覧の ID（API から取る）
         public string IconUrl;     // アイコンの場所（API から取る）。null = まだ聞いていない
         public long InfoAt;        // 名前・アイコン・UploadsId を取った時刻（7 日ごとに取り直す）
+        public static bool ValidId(string id) { return System.Text.RegularExpressions.Regex.IsMatch(id ?? "", "^UC[A-Za-z0-9_-]{22}\\z"); }
         public ChannelCfg() { UploadsId = ""; Name = ""; ChannelId = ""; MonitorId = ""; Mode = "max"; Enabled = true; }
     }
 
@@ -60,7 +61,7 @@ namespace LiveOpener
             {
                 AppCfg pre = new JavaScriptSerializer().Deserialize<AppCfg>(File.ReadAllText(p, Encoding.UTF8));
                 foreach (ChannelCfg ch in pre.Channels)
-                    if (System.Text.RegularExpressions.Regex.IsMatch(ch.ChannelId ?? "", "^UC[A-Za-z0-9_-]{22}$")) c.Channels.Add(ch);
+                    if (ChannelCfg.ValidId(ch.ChannelId)) c.Channels.Add(ch);
             }
             catch (Exception ex) { Store.Log("preset.json が読めない: " + ex.Message); }
             return c;
@@ -134,6 +135,8 @@ namespace LiveOpener
                 AppCfg c = new JavaScriptSerializer().Deserialize<AppCfg>(File.ReadAllText(FilePath, Encoding.UTF8));
                 if (c == null) throw new InvalidDataException("空の設定");
                 if (c.Channels == null) c.Channels = new List<ChannelCfg>();
+                int bad = c.Channels.RemoveAll(delegate(ChannelCfg h) { return h == null || !ChannelCfg.ValidId(h.ChannelId); });
+                if (bad > 0) Log("ID の形がおかしいチャンネルを " + bad + " 件外した");
                 if (c.Opened == null) c.Opened = new List<OpenedItem>();
                 if (c.IntervalSec < 30 && !IsTest) c.IntervalSec = 60;
                 if (c.IntervalSec < 1) c.IntervalSec = 60;

@@ -2,7 +2,7 @@ live-opener プライバシーポリシー
 
 このアプリは YouTube API Services を使います。使うには、YouTube 利用規約への同意が必要です。
 ・YouTube 利用規約: https://www.youtube.com/t/terms
-・Google プライバシーポリシー: http://www.google.com/policies/privacy
+・Google プライバシーポリシー: https://www.google.com/policies/privacy
 
 ■ このアプリが扱う情報
 ・あなたが登録した YouTube チャンネルの ID・名前・アイコン画像の場所（URL）と、出す画面などの設定
