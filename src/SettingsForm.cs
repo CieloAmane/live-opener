@@ -18,6 +18,8 @@ namespace LiveOpener
         readonly Button addBtn, keyBtn, okBtn;
         readonly Label keyMsg = new Label();
         readonly Label msg = new Label(), status = new Label();
+        readonly LinkLabel verLink;
+        readonly Button upBtn;
         readonly Dictionary<string, Label> stateLabels = new Dictionary<string, Label>();
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         const int W = 720;
@@ -29,7 +31,7 @@ namespace LiveOpener
             this.app = app;
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) k = g.DpiX / 96f;
             AutoScaleMode = AutoScaleMode.None;
-            Font = new Font("Yu Gothic UI", 10F);
+            Font = F(10F, FontStyle.Regular);
             Text = "live-opener";
             Icon = TrayApp.AppIcon();
             BackColor = Page; ForeColor = Ink;
@@ -39,8 +41,16 @@ namespace LiveOpener
             ClientSize = new Size(S(W), S(626));
 
             Label h = Text1("配信が始まったら、選んだ画面に Chrome で開きます", 12.5F, FontStyle.Bold);
-            h.SetBounds(S(24), S(18), S(W - 48), S(30));
+            h.SetBounds(S(24), S(18), S(W - 48 - 250), S(30));
             Controls.Add(h);
+            verLink = Link("", delegate { app.CheckUpdate(true); });
+            verLink.TextAlign = ContentAlignment.MiddleRight;
+            verLink.SetBounds(S(W - 24 - 240), S(18), S(240), S(30));
+            Controls.Add(verLink);
+            upBtn = Btn("", true);
+            upBtn.SetBounds(S(W - 24 - 180), S(16), S(180), S(34));
+            upBtn.Click += delegate { app.DoUpdate(); };
+            Controls.Add(upBtn);
 
             list.SetBounds(S(24), S(58), S(W - 48), S(196));
             list.AutoScroll = true;
@@ -107,8 +117,7 @@ namespace LiveOpener
             PictureBox logo = new PictureBox();
             logo.SetBounds(S(W - 24 - 193), S(533), S(193), S(36));
             logo.Cursor = Cursors.Hand; logo.AccessibleName = "Developed with YouTube";
-            Image logoImg;
-            using (System.IO.Stream st = typeof(SettingsForm).Assembly.GetManifestResourceStream("logo.png")) logoImg = new Bitmap(st);
+            if (logoImg == null) logoImg = new Bitmap(typeof(SettingsForm).Assembly.GetManifestResourceStream("logo.png"));
             logo.Paint += delegate(object o, PaintEventArgs e)
             {
                 e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
@@ -149,10 +158,20 @@ namespace LiveOpener
 
         void OnDisplay(object s, EventArgs e) { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Rebuild); }
 
+        // 文字と絵の部品は使い回す（画面を開くたびに作ると溜まる）
+        static Image logoImg;
+        static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        static Font F(float size, FontStyle st)
+        {
+            Font f; string k = size + "/" + st;
+            if (!fonts.TryGetValue(k, out f)) fonts[k] = f = new Font("Yu Gothic UI", size, st);
+            return f;
+        }
+
         Label Text1(string s, float size, FontStyle st)
         {
             Label l = new Label();
-            l.Text = s; l.Font = new Font("Yu Gothic UI", size, st); l.AutoEllipsis = true; l.UseMnemonic = false;
+            l.Text = s; l.Font = F(size, st); l.AutoEllipsis = true; l.UseMnemonic = false;
             l.TextAlign = ContentAlignment.MiddleLeft;
             return l;
         }
@@ -242,7 +261,7 @@ namespace LiveOpener
 
             CheckBox en = new CheckBox();
             en.Text = c.Name; en.Checked = c.Enabled; en.UseMnemonic = false; en.AutoEllipsis = true;
-            en.Font = new Font("Yu Gothic UI", 10.5F, FontStyle.Bold);
+            en.Font = F(10.5F, FontStyle.Bold);
             en.SetBounds(S(14), S(9), S(w - 14 - 230), S(26));
             en.CheckedChanged += delegate { c.Enabled = en.Checked; Store.Save(app.Cfg); Refresh2(); app.CheckNow(); };
             p.Controls.Add(en);
@@ -305,6 +324,11 @@ namespace LiveOpener
                 l.Text = !c.Enabled ? "見張りオフ" : has ? TrayApp.StateText(s) : "";
                 l.ForeColor = c.Enabled && has && s.Kind == LiveKind.Live ? Accent : Sub;
             }
+            upBtn.Visible = app.NewVersion != null; verLink.Visible = !upBtn.Visible;
+            if (app.NewVersion != null) upBtn.Text = app.Updating ? "更新しています…" : app.NewVersion.Version + " に更新する";
+            upBtn.Enabled = !app.Updating;
+            verLink.Text = "バージョン " + Updater.Current + "　" + (app.UpdateChecking ? "確認しています…" : app.UpdateNote != "" ? app.UpdateNote : "更新を確認");
+            if (app.UpdateError != null) { msg.Text = app.UpdateError; app.UpdateError = null; }
             bool hasKey = app.Cfg.GetKey() != "";
             keyMsg.ForeColor = Sub;
             keyMsg.Text = hasKey ? "登録済みです。" : "まだ登録されていません。右のボタンで案内を開きます。";
@@ -373,6 +397,7 @@ namespace LiveOpener
                     l.Dock = DockStyle.Fill; l.Text = m.Number.ToString(); l.ForeColor = Color.White;
                     l.TextAlign = ContentAlignment.MiddleCenter;
                     l.Font = new Font("Yu Gothic UI", s * 0.6f, FontStyle.Bold, GraphicsUnit.Pixel);
+                    f.FormClosed += delegate { l.Font.Dispose(); };
                     f.Controls.Add(l);
                     System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
                     t.Interval = 2500;

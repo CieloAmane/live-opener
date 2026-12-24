@@ -24,7 +24,8 @@ Google アカウントへのログインは求めません。視聴履歴や登�
 
 ■ 外に送る情報
 ・YouTube API Services（Google）に、見張るチャンネルと動画の ID、API キーを送ります。
-・開発者やほかの会社には何も送りません。広告、利用状況の収集、Cookie の読み書きはありません。
+・GitHub に、このアプリの新しい版があるかを 1 日 1 回問い合わせます。更新のボタンを押した時は、GitHub からファイルを落とします。送るのはアプリの名前と版の番号だけです（通信なので、IP アドレスは GitHub に伝わります）。GitHub のプライバシーポリシー: https://docs.github.com/site-policy/privacy-policies/github-privacy-statement
+・チャンネルや API キーなどを、開発者や、ここに書いた以外の会社に送ることはありません。広告、利用状況の収集、Cookie の読み書きはありません。
 ・配信を開いた後の Chrome と YouTube の動きには、Google のプライバシーポリシーが当てはまります。
 
 ■ 消し方

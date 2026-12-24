@@ -11,8 +11,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("live-opener")]
 [assembly: AssemblyProduct("live-opener")]
-[assembly: AssemblyVersion("0.0.1.0")]
-[assembly: AssemblyInformationalVersion("0.01")]
+[assembly: AssemblyVersion("0.0.2.0")]
+[assembly: AssemblyInformationalVersion(LiveOpener.Updater.Current)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace LiveOpener
@@ -20,13 +20,15 @@ namespace LiveOpener
     static class Program
     {
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
-            string data = null; bool tray = false;
+            if (args.Length == 1 && args[0] == "--check") return 0;   // 更新の前に「この PC で動くか」だけを見る
+            string data = null; bool tray = false, updated = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--tray") tray = true;
-                if (args[i] == "--data" && i + 1 < args.Length) data = Path.GetFullPath(args[++i]);
+                if (args[i] == "--after" && i + 1 < args.Length) { updated = true; WaitExit(args[++i]); }
+                else if (args[i] == "--data" && i + 1 < args.Length) data = Path.GetFullPath(args[++i]);
             }
             Store.Init(data);
             if (Store.IsTest) Browser.IgnoreExisting();
@@ -36,13 +38,22 @@ namespace LiveOpener
             using (Mutex mx = new Mutex(true, "Local\\" + key, out first))
             using (EventWaitHandle show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + key + "-show"))
             {
-                if (!first) { show.Set(); return; }   // もう動いている → そちらの設定画面を出す
+                if (!first) { show.Set(); return 0; }   // もう動いている → そちらの設定画面を出す
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)12288;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new TrayApp(show, tray));
+                Application.Run(new TrayApp(show, tray, updated));
                 GC.KeepAlive(mx);
+                return 0;
             }
+        }
+
+        // 更新の直後は、前の版が終わるのを待つ
+        static void WaitExit(string pid)
+        {
+            int n;
+            if (!int.TryParse(pid, out n)) return;
+            try { using (Process p = Process.GetProcessById(n)) p.WaitForExit(20000); } catch (ArgumentException) { } catch (System.ComponentModel.Win32Exception) { }
         }
     }
 
@@ -57,23 +68,33 @@ namespace LiveOpener
         readonly NotifyIcon icon;
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         readonly Control ui = new Control();   // 裏の処理から画面側へ戻すための窓口
-        readonly ToolStripMenuItem pauseItem;
+        readonly ToolStripMenuItem pauseItem, updateItem;
         SettingsForm form;
         bool checking, toldTray, toldFail;
         DateTime? failSince, waitUntil;
         public string Problem;   // 今 確認できていない理由（画面に出す）
 
-        public TrayApp(EventWaitHandle show, bool startInTray)
+        public UpdateInfo NewVersion;                  // 見つかった新しい版
+        public bool UpdateChecking, Updating;
+        public string UpdateNote = "", UpdateError;    // 設定画面に出す
+        DateTime nextUpdateCheck = DateTime.MinValue;
+        string toldVersion;
+        int opening;
+
+        public TrayApp(EventWaitHandle show, bool startInTray, bool updated)
         {
             Cfg = Store.Load();
             IntPtr dummy = ui.Handle;
-            Store.Log("起動");
+            Store.Log("起動 " + Updater.Current);
 
             ContextMenuStrip m = new ContextMenuStrip();
             m.Items.Add("設定を開く", null, delegate { ShowSettings(); });
             m.Items.Add("今すぐ確認", null, delegate { CheckNow(); });
             pauseItem = new ToolStripMenuItem("見張りを一時停止", null, delegate { TogglePause(); });
             m.Items.Add(pauseItem);
+            updateItem = new ToolStripMenuItem("", null, delegate { DoUpdate(); });
+            updateItem.Visible = false;
+            m.Items.Add(updateItem);
             m.Items.Add("記録を見る", null, delegate { try { Process.Start("notepad.exe", "\"" + Store.LogPath + "\""); } catch { } });
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("終了", null, delegate { Quit(); });
@@ -83,21 +104,90 @@ namespace LiveOpener
             icon.Text = "live-opener";
             icon.ContextMenuStrip = m;
             icon.Visible = true;
+            icon.BalloonTipClicked += delegate { ShowSettings(); };
             icon.MouseDoubleClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowSettings(); };
 
             ThreadPool.RegisterWaitForSingleObject(show, delegate { Ui(ShowSettings); }, null, -1, false);
 
             SetInterval();
-            timer.Tick += delegate { CheckNow(); };
+            timer.Tick += delegate { CheckNow(); AutoCheckUpdate(); };
             timer.Start();
 
             if (Cfg.Started) { Store.Save(Cfg); Store.ApplyAutoStart(Cfg.AutoStart); CheckNow(); }   // 保存で 30 日を過ぎた分が消える
             if (!startInTray || !Cfg.Started) ShowSettings();
+            if (updated) { Store.Log(Updater.Current + " に更新した"); if (startInTray) Tell(Updater.Current + " に更新しました。"); }
+            Updater.CleanUp();
+            AutoCheckUpdate();
         }
 
+        static Icon appIcon;
         public static Icon AppIcon()
         {
-            try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { return SystemIcons.Application; }
+            if (appIcon == null) try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { appIcon = SystemIcons.Application; }
+            return appIcon;
+        }
+
+        // 1 日 1 回。つながらなかった時は 1 時間後にもう一度
+        void AutoCheckUpdate() { if (Cfg.Started && DateTime.Now >= nextUpdateCheck) CheckUpdate(false); }
+
+        public void CheckUpdate(bool byHand)
+        {
+            if (UpdateChecking || Updating) return;
+            UpdateChecking = true;
+            nextUpdateCheck = DateTime.Now.AddHours(1);
+            Updater up = new Updater(Cfg.UpdateBase);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                UpdateInfo u = null; string err = null;
+                try { u = up.Latest(); } catch (Exception ex) { err = ex.Message; }
+                Ui(delegate
+                {
+                    UpdateChecking = false;
+                    if (err != null) { Store.Log("新しい版を確認できない: " + err); if (byHand) UpdateError = err; Raise(); return; }
+                    nextUpdateCheck = DateTime.Now.AddHours(24);
+                    NewVersion = u;
+                    UpdateNote = u == null && byHand ? "最新です" : "";
+                    updateItem.Visible = u != null;
+                    if (u != null)
+                    {
+                        updateItem.Text = "新しい版 " + u.Version + " に更新する";
+                        if (toldVersion != u.Version) { toldVersion = u.Version; Store.Log("新しい版がある: " + u.Version); if (form == null) Tell("新しい版 " + u.Version + " があります。設定画面から更新できます。"); }
+                    }
+                    Raise();
+                });
+            });
+            Raise();
+        }
+
+        public void DoUpdate()
+        {
+            if (NewVersion == null || Updating) return;
+            Updating = true;
+            updateItem.Enabled = false;
+            Raise();
+            UpdateInfo u = NewVersion; Updater up = new Updater(Cfg.UpdateBase);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string exe = null, err = null;
+                try { exe = up.Download(u, Updater.Dir, true); } catch (Exception ex) { err = ex.Message; }
+                Ui(delegate
+                {
+                    if (err == null && opening > 0) err = "配信を開いている途中です。少し待ってから、もう一度押してください";
+                    if (err == null)
+                        try
+                        {
+                            Updater.SwapAndStart(exe, "--after " + Process.GetCurrentProcess().Id + (form == null ? " --tray" : "") + (Store.IsTest ? " --data \"" + Store.Dir + "\"" : ""));
+                            Quit();
+                            return;
+                        }
+                        catch (Exception ex) { err = ex.Message; }
+                    Updating = false;
+                    updateItem.Enabled = true;
+                    Store.Log("更新できなかった: " + err);
+                    if (form == null) Tell("更新できませんでした。" + err); else UpdateError = "更新できませんでした。" + err;
+                    Raise();
+                });
+            });
         }
 
         void Ui(Action a) { try { ui.BeginInvoke(a); } catch (InvalidOperationException) { } }
@@ -276,10 +366,11 @@ namespace LiveOpener
 
         void RunOpen(string url, string title, string mon, string mode, string extra, Action<OpenResult> done)
         {
+            opening++;
             Thread t = new Thread(delegate()
             {
                 OpenResult r = Browser.Open(url, title, mon, mode, extra);
-                Ui(delegate { done(r); });
+                Ui(delegate { opening--; done(r); });
             });
             t.IsBackground = true;
             t.Start();

@@ -149,7 +149,7 @@ namespace LiveOpener
         {
             if (string.IsNullOrEmpty(key)) throw new ApiException("API キーが入っていません", "noKey");
             HttpWebRequest r = (HttpWebRequest)WebRequest.Create(baseUrl + "/" + method + "?" + query);
-            r.UserAgent = "live-opener/0.01 (gzip)";
+            r.UserAgent = "live-opener/" + Updater.Current + " (gzip)";
             r.Headers["X-Goog-Api-Key"] = key;   // URL に載せない
             r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             r.AllowAutoRedirect = false;
@@ -200,7 +200,7 @@ namespace LiveOpener
             }
         }
 
-        static object Get(object o, params string[] path)
+        internal static object Get(object o, params string[] path)
         {
             foreach (string p in path)
             {
@@ -209,8 +209,8 @@ namespace LiveOpener
             }
             return o;
         }
-        static string Str(object o, params string[] path) { return (Get(o, path) as string) ?? ""; }
-        static IEnumerable List(object o) { return (o as IEnumerable) ?? new object[0]; }
+        internal static string Str(object o, params string[] path) { return (Get(o, path) as string) ?? ""; }
+        internal static IEnumerable List(object o) { return (o as IEnumerable) ?? new object[0]; }
         static IEnumerable Items(object o) { return List(Get(o, "items")); }
     }
 }

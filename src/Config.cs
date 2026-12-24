@@ -31,7 +31,7 @@ namespace LiveOpener
         public bool AutoStart;
         public bool Started;           // 最初の設定が終わったか
         public int IntervalSec;
-        public string ApiBase, WatchBase;   // 試験の時だけ設定ファイルの値を使う
+        public string ApiBase, WatchBase, UpdateBase;   // 試験の時だけ設定ファイルの値を使う
         public string ChromeArgs;      // 試験用。ふだんは空
 
         public AppCfg()
@@ -44,6 +44,7 @@ namespace LiveOpener
             IntervalSec = 60;
             ApiBase = DefaultApi;
             WatchBase = DefaultWatch;
+            UpdateBase = Updater.DefaultBase;
             ChromeArgs = "";
         }
         public const string DefaultApi = "https://www.googleapis.com/youtube/v3", DefaultWatch = "https://www.youtube.com";
@@ -135,7 +136,7 @@ namespace LiveOpener
                 if (c.Opened == null) c.Opened = new List<OpenedItem>();
                 if (c.IntervalSec < 30 && !IsTest) c.IntervalSec = 60;
                 if (c.IntervalSec < 1) c.IntervalSec = 60;
-                if (!IsTest) { c.ApiBase = AppCfg.DefaultApi; c.WatchBase = AppCfg.DefaultWatch; c.ChromeArgs = ""; }
+                if (!IsTest) { c.ApiBase = AppCfg.DefaultApi; c.WatchBase = AppCfg.DefaultWatch; c.UpdateBase = Updater.DefaultBase; c.ChromeArgs = ""; }
                 return c;
             }
             catch (Exception ex)

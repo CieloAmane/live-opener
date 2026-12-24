@@ -13,6 +13,7 @@ namespace LiveOpener
         static readonly Dictionary<string, KeyValuePair<int, string>> reply = new Dictionary<string, KeyValuePair<int, string>>();
         static readonly List<string> seen = new List<string>();
         static string lastKey;
+        static readonly Dictionary<string, byte[]> files = new Dictionary<string, byte[]>();
 
         static void Is(string name, object got, object want)
         {
@@ -28,10 +29,22 @@ namespace LiveOpener
             return "{\"id\":\"" + id + "\",\"snippet\":{\"title\":\"題名 " + id + "\",\"liveBroadcastContent\":\"" + state + "\"}" + extra + "}";
         }
         static string Items(params string[] a) { return "{\"items\":[" + string.Join(",", a) + "]}"; }
+        static byte[] Zip(string entry)
+        {
+            using (System.IO.MemoryStream m = new System.IO.MemoryStream())
+            {
+                using (System.IO.Compression.ZipArchive z = new System.IO.Compression.ZipArchive(m, System.IO.Compression.ZipArchiveMode.Create, true))
+                using (System.IO.Stream e = z.CreateEntry(entry).Open()) e.Write(new byte[] { 1, 2, 3 }, 0, 3);
+                return m.ToArray();
+            }
+        }
         static string PItem(string id) { return "{\"contentDetails\":{\"videoId\":\"" + id + "\"}}"; }
 
-        static int Main()
+        [STAThread]
+        static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "soak") { Console.OutputEncoding = Encoding.UTF8; return SoakTests.Run(); }
+            if (args.Length > 0 && args[0] == "soak-server") return SoakTests.Server();
             HttpListener l = new HttpListener();
             string b = "http://localhost:18765";
             l.Prefixes.Add(b + "/"); l.Start();
@@ -45,7 +58,9 @@ namespace LiveOpener
                         lastKey = c.Request.Headers["X-Goog-Api-Key"]; seen.Add(c.Request.RawUrl);
                         KeyValuePair<int, string> r;
                         if (!reply.TryGetValue(c.Request.Url.AbsolutePath.Trim('/'), out r)) r = new KeyValuePair<int, string>(500, "x");
-                        byte[] d = Encoding.UTF8.GetBytes(r.Value);
+                        byte[] d;
+                        if (files.TryGetValue(c.Request.Url.AbsolutePath, out d)) r = new KeyValuePair<int, string>(200, "");
+                        else d = Encoding.UTF8.GetBytes(r.Value);
                         c.Response.StatusCode = r.Key; c.Response.OutputStream.Write(d, 0, d.Length); c.Response.Close();
                     }
                 }
@@ -109,6 +124,32 @@ namespace LiveOpener
                 if (calls * 86400.0 / YouTubeApi.SafeInterval(n) > 9000.01) ok = false;
             }
             Is("60 チャンネルまで 1 日の枠に収まる", ok, true); Is("1 チャンネルは 60 秒おき", YouTubeApi.SafeInterval(1), 60);
+            // 更新
+            Func<string, UpdateInfo> latest = delegate(string now) { return new Updater(b, b + "/", now).Latest(); };
+            string sha = new string('a', 64), name = "live-opener-0.10.zip", url = b + "/dl/" + name;
+            Func<string, string, string, string, string> rel = delegate(string tag, string n, string link, string digest) { return "{\"tag_name\":\"" + tag + "\",\"assets\":[{\"name\":\"" + n + "\",\"browser_download_url\":\"" + link + "\",\"digest\":" + digest + "}]}"; };
+            Set("releases/latest", rel("v0.10", name, url, "\"sha256:" + sha + "\""));
+            Is("新しい版を見つける（0.09 → 0.10）", latest("0.09").Version, "0.10"); Is("照合する値", latest("0.09").Sha256, sha);
+            Is("同じ版なら何もしない", latest("0.10"), null); Is("古い版には戻さない", latest("0.11"), null);
+            Set("releases/latest", rel("nightly", name, url, "null")); Is("知らない形のタグは無視", latest("0.09"), null);
+            Set("releases/latest", 404, "{}"); Is("Releases が無い", latest("0.09"), null);
+            Set("releases/latest", 403, "{}"); Is("GitHub のエラー", Err(delegate { latest("0.09"); }), "GitHub がエラーを返しました（403）");
+            const string NoFile = "新しい版 0.10 のファイルが見つかりません";
+            Set("releases/latest", rel("v0.10", name, url, "null")); Is("照合する値が無ければ断る", Err(delegate { latest("0.09"); }), NoFile);
+            Set("releases/latest", rel("v0.10", "other.zip", url, "\"sha256:" + sha + "\"")); Is("名前の違うファイルは使わない", Err(delegate { latest("0.09"); }), NoFile);
+            Set("releases/latest", rel("v0.10", name, "https://evil.example/" + name, "\"sha256:" + sha + "\"")); Is("別の場所のファイルは使わない", Err(delegate { latest("0.09"); }), NoFile);
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "live-opener-test-update");
+            Func<byte[], bool, string> dl = delegate(byte[] body, bool right)
+            {
+                UpdateInfo u = new UpdateInfo(); u.Version = "0.10"; u.Url = url; files["/dl/" + name] = body;
+                using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create()) u.Sha256 = right ? BitConverter.ToString(h.ComputeHash(body)).Replace("-", "").ToLowerInvariant() : sha;
+                return Err(delegate { new Updater(b, b + "/", "0.09").Download(u, dir, true); });
+            };
+            Is("値が合わなければ断る", dl(Encoding.UTF8.GetBytes("zip"), false), "落としたファイルが壊れています");
+            Is("zip でなければ断る", dl(Encoding.UTF8.GetBytes("zip"), true), "落としたファイルの中身が違います");
+            Is("exe が無ければ断る", dl(Zip("readme.txt"), true), "落としたファイルの中身が違います");
+            Is("版の番号が違えば断る", dl(Zip("live-opener.exe"), true), "落としたファイルの版が違います");
+            if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
             l.Stop();
             Console.WriteLine("TOTAL: " + pass + " PASS / " + fail + " FAIL");
             return fail == 0 ? 0 : 1;
