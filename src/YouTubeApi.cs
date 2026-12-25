@@ -147,7 +147,7 @@ namespace LiveOpener
 
         object Call(string method, string query)
         {
-            if (string.IsNullOrEmpty(key)) throw new ApiException("API キーが入っていません", "noKey");
+            if (string.IsNullOrEmpty(key)) throw new ApiException("まだ YouTube とつながっていません。先に「YouTube とつなぐ」を済ませてください", "noKey");
             HttpWebRequest r = (HttpWebRequest)WebRequest.Create(baseUrl + "/" + method + "?" + query);
             r.UserAgent = "live-opener/" + Updater.Current + " (gzip)";
             r.Headers["X-Goog-Api-Key"] = key;   // URL に載せない

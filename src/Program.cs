@@ -11,8 +11,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("live-opener")]
 [assembly: AssemblyProduct("live-opener")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion(LiveOpener.Updater.FileVersion)]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyInformationalVersion(LiveOpener.Updater.Current)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace LiveOpener
@@ -240,6 +240,22 @@ namespace LiveOpener
             foreach (ChannelCfg c in Cfg.Channels) if (c.Enabled) n++;
             int sec = Store.IsTest ? Cfg.IntervalSec : Math.Max(Cfg.IntervalSec, YouTubeApi.SafeInterval(n));
             if (timer.Interval != sec * 1000) timer.Interval = sec * 1000;
+        }
+
+        // 画面に出す確認の間隔。オン・オフや追加・削除のすぐ後でも、実際の間隔とずれないように決め直してから読む
+        public string Every()
+        {
+            SetInterval();
+            int sec = timer.Interval / 1000;
+            string t = EveryText(sec);
+            return sec > Cfg.IntervalSec ? "\n約 " + t + "おき（チャンネルが多いため）" : "（約 " + t + "おき）";
+        }
+        // 10 秒単位に丸める
+        public static string EveryText(int sec)
+        {
+            if (sec < 60) return sec + " 秒";
+            int t = (sec + 5) / 10 * 10;
+            return t / 60 + " 分" + (t % 60 == 0 ? "" : " " + t % 60 + " 秒");
         }
 
         public YouTubeApi Api() { return new YouTubeApi(Cfg.ApiBase, Cfg.GetKey()); }

@@ -100,7 +100,7 @@ namespace LiveOpener
             Set("playlistItems", 200, "<html>");
             Is("読めない応答", Err(delegate { check(); }), "YouTube の応答が読めません");
             Is("つながらない", Err(delegate { new YouTubeApi("http://localhost:1", "K").Check(one); }), "インターネットにつながりません");
-            Is("キーなし", Err(delegate { new YouTubeApi(b, "").Check(one); }), "API キーが入っていません");
+            Is("キーなし", Err(delegate { new YouTubeApi(b, "").Check(one); }), "まだ YouTube とつながっていません。先に「YouTube とつなぐ」を済ませてください");
 
             Set("videos", Items("{\"snippet\":{\"channelId\":\"" + CH + "\"}}"));
             Set("channels", Items("{\"id\":\"" + CH + "\",\"snippet\":{\"title\":\"名前\"},\"contentDetails\":{\"relatedPlaylists\":{\"uploads\":\"UUx\"}}}"));
@@ -129,7 +129,11 @@ namespace LiveOpener
                 int per = Math.Max(10, 50 / n), calls = n + (n * per + 49) / 50;
                 if (calls * 86400.0 / YouTubeApi.SafeInterval(n) > 9000.01) ok = false;
             }
-            Is("60 チャンネルまで 1 日の枠に収まる", ok, true); Is("1 チャンネルは 60 秒おき", YouTubeApi.SafeInterval(1), 60);
+            Is("60 チャンネルまで 1 日の枠に収まる", ok, true); Is("5 チャンネルまでは 60 秒おき", YouTubeApi.SafeInterval(1) == 60 && YouTubeApi.SafeInterval(5) == 60, true);
+            Is("間隔の書き方", TrayApp.EveryText(60) + "/" + TrayApp.EveryText(YouTubeApi.SafeInterval(6)) + "/" + TrayApp.EveryText(YouTubeApi.SafeInterval(10)) + "/" + TrayApp.EveryText(2), "1 分/1 分 20 秒/2 分/2 秒");
+            string k39 = "AIza" + new string('x', 33) + "-_";
+            Is("キーの形なら自分で受け取る", SettingsForm.LooksLikeKey(k39), true);
+            Is("キーではない物は受け取らない", SettingsForm.LooksLikeKey("") || SettingsForm.LooksLikeKey("P@ssw0rd-example") || SettingsForm.LooksLikeKey(k39 + "\n") || SettingsForm.LooksLikeKey("key=" + k39) || SettingsForm.LooksLikeKey(k39 + " " + k39) || SettingsForm.LooksLikeKey("AIza"), false);
             // 窓の題名
             Is("窓 その配信", Browser.IsVideoWindow("雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(3) 雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(1) 歌 - YouTube - Google Chrome", "(1) 歌"), true);
             Is("窓 同じ言葉を含むだけ", Browser.IsVideoWindow("今日の雑談メモ - Google ドキュメント - Google Chrome", "雑談") || Browser.IsVideoWindow("【切り抜き】雑談 - YouTube - Google Chrome", "雑談") || Browser.IsVideoWindow("雑談まとめ - YouTube - Google Chrome", "雑談"), false);
@@ -142,9 +146,9 @@ namespace LiveOpener
             Is("新しい版を見つける（1.0.9 → 1.0.10）", latest("1.0.9").Version, "1.0.10"); Is("更新内容", latest("1.0.9").Notes, "1.0.10\n- 速く x"); Is("照合する値", latest("1.0.9").Sha256, sha);
             Is("同じ版なら何もしない", latest("1.0.10"), null); Is("古い版には戻さない", latest("1.0.11"), null);
             Set("releases/latest", rel("nightly", name, url, "null")); Is("知らない形のタグは無視", latest("1.0.9"), null);
-            Set("releases/latest", rel("v1.00", "live-opener-1.00.zip", b + "/dl/live-opener-1.00.zip", "\"sha256:" + sha + "\"")); Is("1.0.0 は自分（v1.00）に更新しない", latest(Updater.Current), null);
-            Set("releases/latest", rel("v1.0.1", "live-opener-1.0.1.zip", b + "/dl/live-opener-1.0.1.zip", "\"sha256:" + sha + "\"")); Is("1.0.0 から 1.0.1 を見つける", latest(Updater.Current).Version, "1.0.1");
-            Set("releases/latest", "{\"tag_name\":\"v1.0.1\",\"body\":null,\"assets\":[{\"name\":\"live-opener-1.0.1.zip\",\"browser_download_url\":\"" + b + "/dl/live-opener-1.0.1.zip\",\"digest\":\"sha256:" + sha + "\"}]}"); Is("更新内容が空でも見つける", latest(Updater.Current).Notes, "");
+            Set("releases/latest", rel("v1.00", "live-opener-1.00.zip", b + "/dl/live-opener-1.00.zip", "\"sha256:" + sha + "\"")); Is("1.0.0 は自分（v1.00）に更新しない", latest("1.0.0"), null);
+            Set("releases/latest", rel("v1.0.1", "live-opener-1.0.1.zip", b + "/dl/live-opener-1.0.1.zip", "\"sha256:" + sha + "\"")); Is("1.0.0 から 1.0.1 を見つける", latest("1.0.0").Version, "1.0.1");
+            Set("releases/latest", "{\"tag_name\":\"v1.0.1\",\"body\":null,\"assets\":[{\"name\":\"live-opener-1.0.1.zip\",\"browser_download_url\":\"" + b + "/dl/live-opener-1.0.1.zip\",\"digest\":\"sha256:" + sha + "\"}]}"); Is("更新内容が空でも見つける", latest("1.0.0").Notes, "");
             Set("releases/latest", 404, "{}"); Is("Releases が無い", latest("1.0.9"), null);
             Set("releases/latest", 403, "{}"); Is("GitHub のエラー", Err(delegate { latest("1.0.9"); }), "GitHub がエラーを返しました（403）");
             const string NoFile = "新しい版 1.0.10 のファイルが見つかりません";

@@ -85,12 +85,12 @@ namespace LiveOpener
             low.Size = new Size(S(W), S(LowH));
             Controls.Add(low);
 
-            Label kl = Text1("YouTube の API キー", 10F, FontStyle.Regular);
+            Label kl = Text1("YouTube との接続", 10F, FontStyle.Regular);
             kl.SetBounds(S(24), S(0), S(140), S(32));
             low.Controls.Add(kl);
             keyMsg.SetBounds(S(168), S(0), S(W - 24 - 150 - 10 - 168), S(32)); keyMsg.TextAlign = ContentAlignment.MiddleLeft;
             low.Controls.Add(keyMsg);
-            keyBtn = Btn("キーを用意する", false);
+            keyBtn = Btn("", false);
             keyBtn.SetBounds(S(W - 24 - 150), S(0), S(150), S(32));
             keyBtn.Click += delegate { ShowKeyGuide(); };
             low.Controls.Add(keyBtn);
@@ -192,10 +192,16 @@ namespace LiveOpener
         {
             Button b = new Button();
             b.Text = s; b.FlatStyle = FlatStyle.Flat; b.UseVisualStyleBackColor = false; b.Cursor = Cursors.Hand;
+            Tone(b, main);
+            return b;
+        }
+
+        // main = その画面でいちばん押してほしいボタン
+        static void Tone(Button b, bool main)
+        {
             b.BackColor = main ? Accent : Soft; b.ForeColor = main ? Color.White : Ink;
             b.FlatAppearance.BorderColor = main ? Accent : Line;
             b.FlatAppearance.MouseOverBackColor = main ? Color.FromArgb(170, 72, 12) : Color.FromArgb(255, 224, 190);
-            return b;
         }
 
         LinkLabel Link(string s, Action a)
@@ -230,23 +236,23 @@ namespace LiveOpener
             using (f) f.ShowDialog(this);
         }
 
-        // 1 回だけ問い合わせて、使えるキーの時だけ保存する。done には失敗の理由（成功は null）
-        void SaveKey(string text, Action<string> done)
+        // 1 回だけ問い合わせて、使えるキーの時だけ保存する。done には失敗の理由（成功は null）と、YouTube が返したエラーの名前
+        void SaveKey(string text, Action<string, string> done)
         {
             string k = text.Trim();
-            if (k.Length == 0) { done("キーを貼ってから押してください。"); return; }
-            if (!System.Text.RegularExpressions.Regex.IsMatch(k, "^[\\x21-\\x7E]+$")) { done("キーに使えない文字が入っています。もう一度コピーしてください。"); return; }
+            if (k.Length == 0) { done("キーを貼ってから押してください。", ""); return; }
+            if (!System.Text.RegularExpressions.Regex.IsMatch(k, "^[\\x21-\\x7E]+$")) { done("キーに使えない文字が入っています。もう一度コピーしてください。", ""); return; }
             string apiBase = app.Cfg.ApiBase;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string err = null;
-                try { new YouTubeApi(apiBase, k).Channels("id=UC_x5XG1OV2P6uZZ5FSM9Ttw"); } catch (Exception ex) { err = ex.Message; }   // Google Developers の公式チャンネル
+                string err = null, code = "";
+                try { new YouTubeApi(apiBase, k).Channels("id=UC_x5XG1OV2P6uZZ5FSM9Ttw"); } catch (Exception ex) { err = ex.Message; ApiException a = ex as ApiException; if (a != null) code = a.Code; }   // Google Developers の公式チャンネル
                 try
                 {
                     BeginInvoke((Action)delegate
                     {
                         if (err == null) { app.Cfg.SetKey(k); Store.Save(app.Cfg); Refresh2(); app.Retry(); }
-                        done(err);
+                        done(err, code);
                     });
                 }
                 catch (InvalidOperationException) { }
@@ -391,12 +397,12 @@ namespace LiveOpener
             if (app.UpdateError != null) { msg.Text = app.UpdateError; app.UpdateError = null; }
             bool hasKey = app.Cfg.GetKey() != "";
             keyMsg.ForeColor = Sub;
-            keyMsg.Text = hasKey ? "登録済みです。" : "まだ登録されていません。右のボタンで案内を開きます。";
-            keyBtn.Text = hasKey ? "キーを変える" : "キーを用意する";
+            keyMsg.Text = hasKey ? "API キーは登録済みです。" : "まだつながっていません。右のボタンから、案内のとおりに進めます。";
+            keyBtn.Text = hasKey ? "キーを変える" : "YouTube とつなぐ";
             okBtn.Text = app.Cfg.Started ? "閉じる" : "見張りを始める";
             okBtn.Enabled = app.Cfg.Started || (hasKey && app.Cfg.Consented && app.Cfg.Channels.Count > 0);
             okBtn.BackColor = okBtn.Enabled ? Accent : Color.FromArgb(214, 198, 184);
-            status.Text = !app.Cfg.Started ? (okBtn.Enabled ? "準備ができました" : "チャンネル・API キー・同意の 3 つが揃うと始められます") : app.Problem != null ? app.Problem : app.Paused ? "一時停止中" : app.LastCheck.HasValue ? "最後に確認した時刻 " + app.LastCheck.Value.ToString("HH:mm:ss") : "確認中…";
+            status.Text = !app.Cfg.Started ? (okBtn.Enabled ? "準備ができました" : "チャンネル・YouTube との接続・同意の 3 つが揃うと始められます") : app.Problem != null ? app.Problem : app.Paused ? "一時停止中" : app.LastCheck.HasValue ? "最後に確認した時刻 " + app.LastCheck.Value.ToString("HH:mm:ss") + app.Every() : "確認中…";
         }
 
         void Add()
