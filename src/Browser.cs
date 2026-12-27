@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Accessibility;
 using Microsoft.Win32;
 
 namespace LiveOpener
@@ -59,6 +60,7 @@ namespace LiveOpener
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -70,6 +72,8 @@ namespace LiveOpener
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
         [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] i, int size);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+        [DllImport("oleacc.dll")] public static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object o);
+        [DllImport("oleacc.dll")] public static extern int AccessibleChildren(IAccessible c, int start, int n, [Out] object[] kids, out int got);
     }
 
     public class MonitorItem
@@ -177,6 +181,94 @@ namespace LiveOpener
             return Regex.Replace(window, "^\\([0-9]+\\+?\\) ", "").StartsWith(title + " - YouTube", StringComparison.Ordinal) || window.StartsWith(title + " - YouTube", StringComparison.Ordinal);
         }
 
+        static bool IsAny(string window, string[] titles)
+        {
+            foreach (string t in titles) if (IsVideoWindow(window, t)) return true;
+            return false;
+        }
+
+        // 裏に回っているタブの名前は窓の題名に出ないので、読み上げソフトと同じ方法でタブの列から読む。ページの中身は見ない
+        // select があれば、その題名のタブを選ぶ（窓は前に出さない）
+        public static List<string> Tabs(IntPtr h, string[] select)
+        {
+            List<string> l = new List<string>();
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    Guid iid = typeof(IAccessible).GUID; object o; int left = 5000;
+                    if (Native.AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out o) == 0 && o is IAccessible) TabsIn((IAccessible)o, 0, ref left, l, select);
+                }
+                catch (Exception ex) { Store.Log("タブの名前を読めない: " + ex.Message); }
+            });
+            t.IsBackground = true;
+            t.Start();
+            bool done = t.Join(5000);   // Chrome が固まっている時に、ずっと待たない
+            return done ? l : new List<string>();
+        }
+
+        static void TabsIn(IAccessible a, int depth, ref int left, List<string> l, string[] select)
+        {
+            int n = 0, got;
+            try { n = a.accChildCount; } catch (COMException) { }
+            if (n <= 0 || depth > 20) return;
+            object[] kids = new object[n];
+            if (Native.AccessibleChildren(a, 0, n, kids, out got) < 0) return;
+            for (int i = 0; i < got && left-- > 0; i++)
+            {
+                IAccessible c = kids[i] as IAccessible;
+                if (c == null) continue;
+                try
+                {
+                    object role = c.get_accRole(0);
+                    if (Equals(role, 15)) continue;   // 15 = ページの中身
+                    if (Equals(role, 37))             // 37 = タブ
+                    {
+                        string t = Norm(c.get_accName(0));
+                        l.Add(t);
+                        if (select != null && IsAny(t, select)) { c.accDoDefaultAction(0); return; }
+                        continue;
+                    }
+                }
+                catch (COMException) { continue; }
+                TabsIn(c, depth + 1, ref left, l, select);
+            }
+        }
+
+        static IntPtr Showing(IEnumerable<IntPtr> windows, string[] titles)
+        {
+            foreach (IntPtr h in windows) if (IsAny(TitleOf(h), titles)) return h;
+            foreach (IntPtr h in windows) foreach (string t in Tabs(h, null)) if (IsAny(t, titles)) return h;
+            return IntPtr.Zero;
+        }
+
+        // もう開いているタブを、選んだ画面の手前に出す。キーボードとマウスの操作は、今使っている窓から動かさない
+        static void BringOut(IntPtr win, string[] titles, string monitorId)
+        {
+            IntPtr now = Native.GetForegroundWindow();
+            if (now == win) { Store.Log("今使っている窓なので、そのままにした"); return; }
+            if (!IsAny(TitleOf(win), titles)) Tabs(win, titles);
+            MonitorItem mon = Monitors.Find(monitorId);
+            if (mon == null) return;
+            const uint Keep = 0x0010 | 0x0200, Still = Keep | 0x0001 | 0x0002;   // 前面にしない・持ち主の窓を動かさない / 場所と大きさもそのまま
+            if (Native.IsIconic(win) || Native.MonitorFromWindow(win, 2) != mon.Handle)
+            {
+                Native.ShowWindow(win, 4);   // 前面にせずに、最小化・最大化を解く。最大化し直すと前面を奪うので、画面いっぱいの大きさに置く
+                Native.SetWindowPos(win, IntPtr.Zero, mon.Work.Left, mon.Work.Top, mon.Work.W, mon.Work.H, Keep | 0x0004);
+            }
+            StringBuilder cls = new StringBuilder(64);
+            Native.GetClassName(now, cls, 64);
+            string c = cls.ToString();
+            bool working = now != IntPtr.Zero && c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && Native.MonitorFromWindow(now, 2) == mon.Handle;
+            if (working && (Native.GetWindowLong(now, -20) & 8) == 0) Native.SetWindowPos(win, now, 0, 0, 0, 0, Still);   // 同じ画面で作業中なら、その窓のすぐ後ろまで
+            else if ((Native.GetWindowLong(win, -20) & 8) == 0)
+            {
+                Native.SetWindowPos(win, new IntPtr(-1), 0, 0, 0, 0, Still);
+                Native.SetWindowPos(win, new IntPtr(-2), 0, 0, 0, 0, Still);
+            }
+            Store.Log("開いていたタブを画面 " + mon.Number + (working ? " の、使っている窓の後ろに出した" : " の手前に出した"));
+        }
+
         static List<IntPtr> ChromeWindows()
         {
             HashSet<uint> pids = new HashSet<uint>();
@@ -207,41 +299,47 @@ namespace LiveOpener
             return Native.GetMonitorInfo(Native.MonitorFromWindow(h, 2), ref mi) && r.Same(mi.rcMonitor);
         }
 
-        // videoTitle が空でなければ、もうその配信を表示している窓がある時は開かない（音が二重になるため）
-        public static OpenResult Open(string url, string videoTitle, string monitorId, string mode, string extraArgs)
+        // 動画の題名があれば、もうその配信を開いているタブがある時は開かない（音が二重になるため）
+        public static OpenResult Open(string url, string[] videoTitles, string monitorId, string mode, string extraArgs, bool front)
         {
+            List<string> l = new List<string>();
+            foreach (string s in videoTitles) if (Norm(s).Length > 0) l.Add(Norm(s));
+            string[] titles = l.ToArray();
             lock (gate)
             {
                 OpenResult res = OpenResult.Failed;
-                try { Monitors.InRealPixels(delegate { res = OpenCore(url, Norm(videoTitle), monitorId, mode, extraArgs); }); }
+                try { Monitors.InRealPixels(delegate { res = OpenCore(url, titles, monitorId, mode, extraArgs, front); }); }
                 catch (Exception ex) { Store.Log("開く途中で失敗: " + ex); }
                 return res;
             }
         }
 
-        static OpenResult OpenCore(string url, string title, string monitorId, string mode, string extraArgs)
+        static OpenResult OpenCore(string url, string[] titles, string monitorId, string mode, string extraArgs, bool front)
         {
             string chrome = FindChrome();
             if (chrome == null) return OpenResult.NoChrome;
 
             HashSet<IntPtr> before = new HashSet<IntPtr>(ChromeWindows());
-            if (title.Length > 0)
-                foreach (IntPtr h in before)
-                    if (IsVideoWindow(TitleOf(h), title)) return OpenResult.AlreadyShowing;
+            IntPtr shown = titles.Length > 0 ? Showing(before, titles) : IntPtr.Zero;
+            if (shown != IntPtr.Zero)
+            {
+                if (front) BringOut(shown, titles, monitorId);
+                return OpenResult.AlreadyShowing;
+            }
 
             IntPtr prev = Native.GetForegroundWindow();
             ProcessStartInfo si = new ProcessStartInfo(chrome, (string.IsNullOrEmpty(extraArgs) ? "" : extraArgs + " ") + "--new-window \"" + url + "\"");
             si.UseShellExecute = false;
             using (Process.Start(si)) { }
 
-            IntPtr win = WaitNewWindow(before, title);
+            IntPtr win = WaitNewWindow(before, titles);
             if (win == IntPtr.Zero) { Store.Log("Chrome は起動したが、新しい窓を見つけられなかった"); return OpenResult.Opened; }
 
             MonitorItem mon = Monitors.Find(monitorId);
             if (mon == null) return OpenResult.Opened;
             if (!string.IsNullOrEmpty(monitorId) && mon.Id != monitorId) Store.Log("指定の画面が見つからないのでメイン画面に出した");
             bool placed = Place(win, mon);
-            bool full = mode == "full" && FullScreen(win, mon, title);
+            bool full = mode == "full" && FullScreen(win, mon, titles);
             Store.Log("窓: 画面 " + mon.Number + (placed ? " に配置" : " への配置に失敗") + (mode == "full" ? (full ? "・全画面" : "・全画面にできず最大化のまま") : ""));
 
             // 別の画面で作業中なら、操作をそちらに戻す
@@ -250,7 +348,7 @@ namespace LiveOpener
             return OpenResult.Opened;
         }
 
-        static IntPtr WaitNewWindow(HashSet<IntPtr> before, string title)
+        static IntPtr WaitNewWindow(HashSet<IntPtr> before, string[] titles)
         {
             bool cold = before.Count == 0;   // Chrome を閉じていた時は、前回の窓が一緒に復元されることがある
             Stopwatch sw = Stopwatch.StartNew();
@@ -261,8 +359,8 @@ namespace LiveOpener
                 {
                     if (before.Contains(h)) continue;
                     string t = TitleOf(h);
-                    if (title.Length > 0 && IsVideoWindow(t, title)) return h;
-                    if (t.Contains("YouTube") && title.Length == 0) return h;
+                    if (IsAny(t, titles)) return h;
+                    if (t.Contains("YouTube") && titles.Length == 0) return h;
                     if (first == IntPtr.Zero) first = h;
                 }
                 if (first != IntPtr.Zero && (!cold || sw.ElapsedMilliseconds > 12000)) return first;
@@ -290,10 +388,10 @@ namespace LiveOpener
         }
 
         // 動画プレイヤーの全画面は F キーでしか入れない。前面にいるのを確かめた時だけ押す
-        static bool FullScreen(IntPtr win, MonitorItem mon, string title)
+        static bool FullScreen(IntPtr win, MonitorItem mon, string[] titles)
         {
             Stopwatch sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 20000 && !(title.Length > 0 ? IsVideoWindow(TitleOf(win), title) : TitleOf(win).Contains("YouTube"))) Thread.Sleep(250);
+            while (sw.ElapsedMilliseconds < 20000 && !(titles.Length > 0 ? IsAny(TitleOf(win), titles) : TitleOf(win).Contains("YouTube"))) Thread.Sleep(250);
             Thread.Sleep(2500);   // プレイヤーの準備を待つ
             for (int i = 0; i < 4; i++)
             {

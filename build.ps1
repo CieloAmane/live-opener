@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $r = $PSScriptRoot; $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $out = Join-Path $r 'dist\live-opener'; New-Item -ItemType Directory -Force $out, "$r\build" | Out-Null
 if (-not (Test-Path "$r\src\app.ico")) { & "$r\tools\make-icon.ps1" -Out "$r\src\app.ico" }
-$refs = '/r:System.dll','/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:System.IO.Compression.dll'
+$refs = '/r:System.dll','/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:System.IO.Compression.dll','/r:Accessibility.dll'
 $res = "/resource:$r\docs\PRIVACY.txt,PRIVACY.txt","/resource:$r\src\developed-with-youtube.png,logo.png"
 $res += Get-ChildItem "$r\src\guide\*.png" | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" }
 $src = Get-ChildItem "$r\src\*.cs" | ForEach-Object FullName

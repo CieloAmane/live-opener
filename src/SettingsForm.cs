@@ -24,8 +24,9 @@ namespace LiveOpener
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         readonly Dictionary<string, PictureBox> pics = new Dictionary<string, PictureBox>();
         readonly Label listHead;
+        readonly ToolTip tips = new ToolTip();
         readonly Panel low = new Panel();   // 一覧より下の部分。一覧の高さに合わせて動く
-        const int W = 900, Top0 = 112, LowH = 198, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
+        const int W = 950, Top0 = 112, LowH = 224, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
 
         int S(int px) { return (int)Math.Round(px * k); }
 
@@ -99,7 +100,7 @@ namespace LiveOpener
             cp.BackColor = Soft; cp.SetBounds(S(24), S(38), S(W - 48), S(80));
             low.Controls.Add(cp);
             CheckBox agree = new CheckBox();
-            agree.Text = "下の 3 つに同意し、見張るチャンネルの配信が始まったら、その都度の確認なしに自動で開いて再生することを許可します";
+            agree.Text = "下の 3 つに同意し、見張るチャンネルの配信や枠を、選んだ時に、その都度の確認なしで自動で開いて再生することを許可します";
             agree.CheckAlign = ContentAlignment.TopLeft; agree.TextAlign = ContentAlignment.TopLeft;
             agree.Checked = app.Cfg.Consented;
             agree.SetBounds(S(14), S(7), S(W - 48 - 28), S(24));
@@ -113,10 +114,17 @@ namespace LiveOpener
             src.ForeColor = Sub; src.SetBounds(S(32), S(54), S(W - 48 - 46), S(20));
             cp.Controls.Add(src);
 
+            CheckBox front = new CheckBox();
+            front.Text = "もう開いている配信は、新しく開かずに、そのタブを選んだ画面の手前に出す（操作は今使っている窓のまま）";
+            front.Checked = app.Cfg.Front;
+            front.SetBounds(S(24), S(125), S(W - 48), S(26));
+            front.CheckedChanged += delegate { app.Cfg.Front = front.Checked; Store.Save(app.Cfg); };
+            low.Controls.Add(front);
+
             CheckBox auto = new CheckBox();
             auto.Text = "PC を起動したら自動で見張りを始める";
             auto.Checked = app.Cfg.AutoStart;
-            auto.SetBounds(S(24), S(125), S(310), S(26));
+            auto.SetBounds(S(24), S(151), S(310), S(26));
             auto.CheckedChanged += delegate
             {
                 app.Cfg.AutoStart = auto.Checked;
@@ -127,7 +135,7 @@ namespace LiveOpener
 
             // YouTube API の公式ロゴ。形も色も変えず、周りの余白だけ詰めて出す
             PictureBox logo = new PictureBox();
-            logo.SetBounds(S(W - 24 - 310 - 14 - 193), S(134), S(193), S(36));
+            logo.SetBounds(S(W - 24 - 310 - 14 - 193), S(160), S(193), S(36));
             logo.Cursor = Cursors.Hand; logo.AccessibleName = "Developed with YouTube";
             if (logoImg == null) logoImg = new Bitmap(typeof(SettingsForm).Assembly.GetManifestResourceStream("logo.png"));
             logo.Paint += delegate(object o, PaintEventArgs e)
@@ -138,16 +146,16 @@ namespace LiveOpener
             logo.Click += delegate { OpenUrl("https://www.youtube.com/"); };
             low.Controls.Add(logo);
 
-            status.SetBounds(S(24), S(151), S(330), S(42)); status.AutoEllipsis = true;
+            status.SetBounds(S(24), S(177), S(330), S(42)); status.AutoEllipsis = true;
             status.ForeColor = Sub;
             low.Controls.Add(status);
 
             Button num = Btn("画面の番号を表示", false);
-            num.SetBounds(S(W - 24 - 150 - 10 - 150), S(135), S(150), S(34));
+            num.SetBounds(S(W - 24 - 150 - 10 - 150), S(161), S(150), S(34));
             num.Click += delegate { NumberOverlay.ShowAll(); };
             low.Controls.Add(num);
             Button ok = Btn(app.Cfg.Started ? "閉じる" : "見張りを始める", true);
-            ok.SetBounds(S(W - 24 - 150), S(135), S(150), S(34));
+            ok.SetBounds(S(W - 24 - 150), S(161), S(150), S(34));
             ok.Click += delegate { if (!app.Cfg.Started) app.Begin(); Close(); };
             okBtn = ok;
             agree.CheckedChanged += delegate
@@ -161,7 +169,7 @@ namespace LiveOpener
 
             Rebuild();
             app.Changed += Refresh2;
-            FormClosed += delegate { app.Changed -= Refresh2; tick.Dispose(); };
+            FormClosed += delegate { app.Changed -= Refresh2; tick.Dispose(); tips.Dispose(); };
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
             FormClosed += delegate { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; };
             Refresh2();
@@ -299,7 +307,7 @@ namespace LiveOpener
             CheckBox en = new CheckBox();
             en.Checked = c.Enabled; en.AccessibleName = c.Name + " を見張る";
             en.SetBounds(S(12), S(11), S(18), S(20));
-            en.CheckedChanged += delegate { c.Enabled = en.Checked; Store.Save(app.Cfg); Refresh2(); app.CheckNow(); };
+            en.CheckedChanged += delegate { c.Enabled = en.Checked; c.FramesKnown = false; Store.Save(app.Cfg); Refresh2(); app.CheckNow(); };
             p.Controls.Add(en);
 
             // アイコン。取れるまでと取れない時は、名前の 1 文字目を出しておく
@@ -312,16 +320,30 @@ namespace LiveOpener
             p.Controls.Add(pic);
             pics[c.ChannelId] = pic;
 
-            int xDel = w - 10 - 48, xTest = xDel - 6 - 92, xMode = xTest - 8 - 124, xMon = xMode - 8 - 215;
+            int xDel = w - 10 - 48, xTest = xDel - 6 - 92, xMode = xTest - 8 - 124, xMon = xMode - 8 - 190, xWhen = xMon - 8 - 136;
             Label name = Text1(c.Name, 10F, FontStyle.Bold);
-            name.SetBounds(S(76), S(2), S(xMon - 8 - 76), S(21));
+            name.SetBounds(S(76), S(2), S(xWhen - 8 - 76), S(21));
             p.Controls.Add(name);
             Label st = Text1("", 9F, FontStyle.Regular);
-            st.SetBounds(S(76), S(22), S(xMon - 8 - 76), S(17));
+            st.SetBounds(S(76), S(22), S(xWhen - 8 - 76), S(17));
             p.Controls.Add(st);
             stateLabels[c.ChannelId] = st;
 
-            ComboBox mon = Combo(S(xMon), S(215));
+            ComboBox when = Combo(S(xWhen), S(136));
+            List<int> times = new List<int>(new int[] { 0, ChannelCfg.AtFrame, 5, 10, 15, 30, 60 });
+            if (!times.Contains(c.When)) times.Add(c.When);
+            foreach (int m in times) when.Items.Add(WhenText(m));
+            when.SelectedIndex = times.IndexOf(c.When);
+            tips.SetToolTip(when, "開始時に開く: 配信が始まった時に開きます。\n枠が立ったら開く: 枠（待機所）が立った時に、すぐ開きます。\n〇分前に開く: 枠の予定時刻の〇分前に開きます。\n下の 2 つは、配信が始まった時にもう一度確かめて、Chrome で開いていなければ開きます。");
+            when.SelectedIndexChanged += delegate
+            {
+                c.When = times[when.SelectedIndex]; c.FramesKnown = false; Store.Save(app.Cfg);
+                msg.Text = c.When == ChannelCfg.AtFrame ? "次に立つ枠から開きます: " + c.Name : "";
+                app.CheckNow();
+            };
+            p.Controls.Add(when);
+
+            ComboBox mon = Combo(S(xMon), S(190));
             int sel = -1;
             for (int i = 0; i < mons.Count; i++) { mon.Items.Add(mons[i]); if (mons[i].Id == c.MonitorId) sel = i; }
             if (sel < 0 && !string.IsNullOrEmpty(c.MonitorId)) { mon.Items.Add("前に選んだ画面（未接続）"); sel = mon.Items.Count - 1; }
@@ -353,6 +375,11 @@ namespace LiveOpener
             };
             p.Controls.Add(del);
             return p;
+        }
+
+        public static string WhenText(int m)
+        {
+            return m == 0 ? "開始時に開く" : m == ChannelCfg.AtFrame ? "枠が立ったら開く" : m % 60 == 0 ? m / 60 + " 時間前に開く" : m + " 分前に開く";
         }
 
         ComboBox Combo(int x, int w)
@@ -426,7 +453,7 @@ namespace LiveOpener
             foreach (ChannelCfg c in app.Cfg.Channels) if (c.ChannelId == info.Id) { msg.Text = "もう入っています: " + c.Name; return; }
             ChannelCfg n = new ChannelCfg();
             n.ChannelId = info.Id; n.Name = info.Name; n.UploadsId = info.UploadsId; n.IconUrl = info.IconUrl; n.InfoAt = Store.Now();
-            if (app.Cfg.Channels.Count > 0) { n.MonitorId = app.Cfg.Channels[0].MonitorId; n.Mode = app.Cfg.Channels[0].Mode; }
+            if (app.Cfg.Channels.Count > 0) { n.MonitorId = app.Cfg.Channels[0].MonitorId; n.Mode = app.Cfg.Channels[0].Mode; n.When = app.Cfg.Channels[0].When; }
             app.Cfg.Channels.Add(n);
             Store.Save(app.Cfg);
             urlBox.Text = ""; msg.Text = "登録しました: " + info.Name;

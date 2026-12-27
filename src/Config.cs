@@ -15,6 +15,9 @@ namespace LiveOpener
         public string MonitorId;   // 空 = メイン画面
         public string Mode;        // "max" = 最大化 / "full" = 動画を全画面
         public bool Enabled;
+        public int When;           // 配信の開始のほかに、いつ開くか。0 = 開始の時だけ / AtFrame = 枠（待機所）が立った時も / 1 以上 = 予定の何分前にも
+        public bool FramesKnown;   // もう立っている枠を覚え終わったか。AtFrame の時は、覚え終わってから立った枠だけを開く
+        public const int AtFrame = -1;
         public string UploadsId;   // アップロード一覧の ID（API から取る）
         public string IconUrl;     // アイコンの場所（API から取る）。null = まだ聞いていない
         public long InfoAt;        // 名前・アイコン・UploadsId を取った時刻（7 日ごとに取り直す）
@@ -23,11 +26,14 @@ namespace LiveOpener
     }
 
     public class OpenedItem { public string Id; public long At; }
+    public class FrameItem { public string Id; public string Title; public long At; public long TitleAt; public bool Opened; }
 
     public class AppCfg
     {
         public List<ChannelCfg> Channels;
         public List<OpenedItem> Opened;    // 開いた配信（同じ配信を二度開かない）。30 日で消す
+        public List<FrameItem> Frames;     // 見つけた枠と、その時の題名。30 日で消す（立っている間は残す）
+        public bool Front;                 // もう開いている配信は、そのタブを選んだ画面の手前に出す
         public string KeyProtected;    // API キー。この PC のこのユーザーでしか読めない形で保存する
         public bool Consented;         // 規約と「自動で開いて再生すること」への同意
         public bool AutoStart;
@@ -40,6 +46,7 @@ namespace LiveOpener
         {
             Channels = new List<ChannelCfg>();
             Opened = new List<OpenedItem>();
+            Frames = new List<FrameItem>();
             KeyProtected = "";
             AutoStart = true;
             Started = false;
@@ -77,6 +84,43 @@ namespace LiveOpener
             OpenedItem o = new OpenedItem(); o.Id = id; o.At = Store.Now(); Opened.Add(o);
         }
         public void Unmark(string id) { Opened.RemoveAll(delegate(OpenedItem o) { return o.Id == id; }); }
+
+        public FrameItem FindFrame(string id) { return Frames.Find(delegate(FrameItem f) { return f.Id == id; }); }
+        public void ForgetFrame(string id) { Frames.RemoveAll(delegate(FrameItem f) { return f.Id == id; }); }
+
+        // 立っている枠のうち、今開く物を返す。見つけた枠は、開かない物も覚えておく
+        // （AtFrame では開かない枠 = 前から立っていた枠・フリーチャットのような遠い先の枠。半日以上前の予定の枠は、どの設定でも開かない）
+        public List<LiveVideo> FramesToOpen(ChannelCfg c, LiveState s, DateTime now, out bool changed)
+        {
+            List<LiveVideo> open = new List<LiveVideo>();
+            changed = false;
+            if (c.When == 0 || s.Kind == LiveKind.Unknown) return open;   // 確かめられなかった回を「枠は無い」と数えない
+            foreach (LiveVideo v in s.Frames)
+            {
+                FrameItem f = FindFrame(v.Id);
+                bool isNew = f == null;
+                long t = Store.Now();
+                if (isNew)
+                {
+                    f = new FrameItem(); f.Id = v.Id; f.Title = v.Title; f.At = f.TitleAt = t;
+                    Frames.Add(f); changed = true;
+                }
+                else if (t - f.At > 86400)
+                {
+                    f.At = t; changed = true;
+                    if (t - f.TitleAt > 25 * 86400) { f.Title = v.Title; f.TitleAt = t; }   // YouTube から取った題名を 30 日より長く持たない
+                }
+                if (f.Opened || (v.StartAt.HasValue && v.StartAt.Value < now.AddHours(-12))) continue;
+                bool go = c.When > 0
+                    ? v.StartAt.HasValue && v.StartAt.Value <= now.AddMinutes(c.When)
+                    : isNew && c.FramesKnown && (!v.StartAt.HasValue || v.StartAt.Value < now.AddDays(30));
+                if (!go) continue;
+                f.Opened = true; f.Title = v.Title; f.TitleAt = t; changed = true;
+                open.Add(v);
+            }
+            if (!c.FramesKnown) { c.FramesKnown = true; changed = true; }
+            return open;
+        }
 
         public string GetKey()
         {
@@ -138,6 +182,8 @@ namespace LiveOpener
                 int bad = c.Channels.RemoveAll(delegate(ChannelCfg h) { return h == null || !ChannelCfg.ValidId(h.ChannelId); });
                 if (bad > 0) Log("ID の形がおかしいチャンネルを " + bad + " 件外した");
                 if (c.Opened == null) c.Opened = new List<OpenedItem>();
+                if (c.Frames == null) c.Frames = new List<FrameItem>();
+                foreach (ChannelCfg h in c.Channels) h.When = Math.Max(ChannelCfg.AtFrame, Math.Min(1440, h.When));
                 if (c.IntervalSec < 30 && !IsTest) c.IntervalSec = 60;
                 if (c.IntervalSec < 1) c.IntervalSec = 60;
                 if (!IsTest) { c.ApiBase = AppCfg.DefaultApi; c.WatchBase = AppCfg.DefaultWatch; c.UpdateBase = Updater.DefaultBase; c.ChromeArgs = ""; }
@@ -154,6 +200,7 @@ namespace LiveOpener
         public static void Save(AppCfg c)
         {
             c.Opened.RemoveAll(delegate(OpenedItem o) { return Now() - o.At > Days30; });
+            c.Frames.RemoveAll(delegate(FrameItem f) { return Now() - f.At > Days30; });
             if ((DateTime.Now - trimmedAt).TotalDays >= 1) lock (logLock) TrimLog();   // 何日も起動したままの時
             string tmp = FilePath + ".tmp";
             try

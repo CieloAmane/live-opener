@@ -11,12 +11,13 @@ namespace LiveOpener
 {
     public enum LiveKind { Unknown, None, Waiting, Live }
 
-    public class LiveVideo { public string Id; public string Title; }
+    public class LiveVideo { public string Id; public string Title; public DateTime? StartAt; }
 
     public class LiveState
     {
         public LiveKind Kind;
         public List<LiveVideo> Lives = new List<LiveVideo>();
+        public List<LiveVideo> Frames = new List<LiveVideo>();   // 立っている枠（待機所）
         public DateTime? StartAt;   // 待機所の開始予定（PC の時刻）
         public string Reason;       // Unknown の時の理由
     }
@@ -82,9 +83,9 @@ namespace LiveOpener
         public static void Merge(LiveState s, object video)
         {
             string b = Str(video, "snippet", "liveBroadcastContent");
+            LiveVideo v = new LiveVideo(); v.Id = Str(video, "id"); v.Title = Str(video, "snippet", "title");
             if (b == "live" && Str(video, "liveStreamingDetails", "actualEndTime") == "")
             {
-                LiveVideo v = new LiveVideo(); v.Id = Str(video, "id"); v.Title = Str(video, "snippet", "title");
                 s.Lives.Add(v);
                 s.Kind = LiveKind.Live;
             }
@@ -92,7 +93,12 @@ namespace LiveOpener
             {
                 if (s.Kind == LiveKind.None) s.Kind = LiveKind.Waiting;
                 DateTimeOffset d;
-                if (DateTimeOffset.TryParse(Str(video, "liveStreamingDetails", "scheduledStartTime"), out d) && (!s.StartAt.HasValue || d.LocalDateTime < s.StartAt.Value)) s.StartAt = d.LocalDateTime;
+                if (DateTimeOffset.TryParse(Str(video, "liveStreamingDetails", "scheduledStartTime"), out d))
+                {
+                    v.StartAt = d.LocalDateTime;
+                    if (!s.StartAt.HasValue || d.LocalDateTime < s.StartAt.Value) s.StartAt = d.LocalDateTime;
+                }
+                s.Frames.Add(v);
             }
         }
 

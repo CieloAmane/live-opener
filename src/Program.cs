@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("live-opener")]
 [assembly: AssemblyProduct("live-opener")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: AssemblyInformationalVersion(LiveOpener.Updater.Current)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
@@ -348,6 +348,10 @@ namespace LiveOpener
                     LiveState s;
                     if (!c.Enabled || !r.TryGetValue(c.ChannelId, out s)) continue;
                     foreach (LiveVideo v in s.Lives) if (!Cfg.HasOpened(v.Id)) OpenLive(c, v);
+                    bool changed;
+                    List<LiveVideo> frames = Cfg.FramesToOpen(c, s, DateTime.Now, out changed);
+                    if (changed) Store.Save(Cfg);   // 先に記録する。途中で落ちても何度も開かない
+                    foreach (LiveVideo v in frames) OpenFrame(c, v);
                 }
             Raise();
         }
@@ -356,16 +360,27 @@ namespace LiveOpener
         {
             Cfg.MarkOpened(v.Id);   // 先に記録する。途中で落ちても何度も開かない
             Store.Save(Cfg);
-            Store.Log("配信を開く: " + v.Id);
+            FrameItem f = Cfg.FindFrame(v.Id);   // 枠で開いた後に題名が変わっていても、同じ配信の窓だと分かるように、枠の時の題名でも探す
+            OpenVideo(c, v, f == null ? "" : f.Title, "配信を開く: ", " の配信が始まりましたが、", delegate { Cfg.Unmark(v.Id); });
+        }
+
+        void OpenFrame(ChannelCfg c, LiveVideo v)
+        {
+            OpenVideo(c, v, "", "枠を開く: ", " の枠を開く時間ですが、", delegate { Cfg.ForgetFrame(v.Id); });
+        }
+
+        void OpenVideo(ChannelCfg c, LiveVideo v, string oldTitle, string log, string told, Action undo)
+        {
+            Store.Log(log + v.Id);
             string name = c.Name;
-            RunOpen(Cfg.WatchBase + "/watch?v=" + v.Id, v.Title, c.MonitorId, c.Mode, Cfg.ChromeArgs, delegate(OpenResult r)
+            RunOpen(Cfg.WatchBase + "/watch?v=" + v.Id, new string[] { v.Title, oldTitle }, c.MonitorId, c.Mode, Cfg.ChromeArgs, delegate(OpenResult r)
             {
-                if (r == OpenResult.AlreadyShowing) Store.Log("もう表示中なので開かなかった");
+                if (r == OpenResult.AlreadyShowing) Store.Log("もう開いているので開かなかった: " + v.Id);
                 else if (r != OpenResult.Opened)
                 {
-                    Cfg.Unmark(v.Id);
+                    undo();
                     Store.Save(Cfg);
-                    Tell(name + " の配信が始まりましたが、" + (r == OpenResult.NoChrome ? "Chrome が見つかりません。" : "Chrome を開けませんでした。"));
+                    Tell(name + told + (r == OpenResult.NoChrome ? "Chrome が見つかりません。" : "Chrome を開けませんでした。"));
                 }
             });
         }
@@ -377,19 +392,19 @@ namespace LiveOpener
             bool live = States.TryGetValue(c.ChannelId, out s) && s.Kind == LiveKind.Live;
             string url = live ? Cfg.WatchBase + "/watch?v=" + s.Lives[0].Id : Cfg.WatchBase + "/channel/" + c.ChannelId;
             // 配信がない時は動画が無いので全画面にはできない
-            RunOpen(url, "", c.MonitorId, live ? c.Mode : "max", Cfg.ChromeArgs, delegate(OpenResult r)
+            RunOpen(url, new string[0], c.MonitorId, live ? c.Mode : "max", Cfg.ChromeArgs, delegate(OpenResult r)
             {
                 if (r == OpenResult.NoChrome) Tell("Chrome が見つかりません。");
                 done();
             });
         }
 
-        void RunOpen(string url, string title, string mon, string mode, string extra, Action<OpenResult> done)
+        void RunOpen(string url, string[] titles, string mon, string mode, string extra, Action<OpenResult> done)
         {
             opening++;
             Thread t = new Thread(delegate()
             {
-                OpenResult r = Browser.Open(url, title, mon, mode, extra);
+                OpenResult r = Browser.Open(url, titles, mon, mode, extra, Cfg.Front);
                 Ui(delegate { opening--; done(r); });
             });
             t.IsBackground = true;

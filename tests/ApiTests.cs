@@ -79,8 +79,10 @@ namespace LiveOpener
             Is("配信なし", check().Kind, LiveKind.None);
             Set("videos", Items(Video(A, "none", ""), Video(B, "upcoming", ",\"liveStreamingDetails\":{\"scheduledStartTime\":\"2027-01-05T12:00:00Z\"}"), Video(C, "upcoming", ",\"liveStreamingDetails\":{\"scheduledStartTime\":\"2027-01-02T12:00:00Z\"}")));
             LiveState s = check();
-            Is("待機所は開かない", s.Kind, LiveKind.Waiting); Is("待機所は開く対象が 0 件", s.Lives.Count, 0);
+            Is("待機所は配信中と数えない", s.Kind, LiveKind.Waiting); Is("待機所は開く対象が 0 件", s.Lives.Count, 0);
             Is("予定は早い方", s.StartAt.Value.ToUniversalTime(), new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc));
+            Is("立っている枠を全部拾う", s.Frames.Count + s.Frames[0].Id + s.Frames[1].Title, "2" + B + "題名 " + C);
+            Is("枠ごとの予定", s.Frames[0].StartAt.Value.ToUniversalTime(), new DateTime(2027, 1, 5, 12, 0, 0, DateTimeKind.Utc));
             Set("videos", Items(Video(B, "upcoming", ""), Video(C, "live", ",\"liveStreamingDetails\":{\"actualStartTime\":\"2026-12-24T12:56:36Z\"}")));
             s = check();
             Is("待機所が残っていても配信中を拾う", s.Kind, LiveKind.Live); Is("開く動画", s.Lives[0].Id, C); Is("題名", s.Lives[0].Title, "題名 " + C);
@@ -134,6 +136,36 @@ namespace LiveOpener
             string k39 = "AIza" + new string('x', 33) + "-_";
             Is("キーの形なら自分で受け取る", SettingsForm.LooksLikeKey(k39), true);
             Is("キーではない物は受け取らない", SettingsForm.LooksLikeKey("") || SettingsForm.LooksLikeKey("P@ssw0rd-example") || SettingsForm.LooksLikeKey(k39 + "\n") || SettingsForm.LooksLikeKey("key=" + k39) || SettingsForm.LooksLikeKey(k39 + " " + k39) || SettingsForm.LooksLikeKey("AIza"), false);
+            // 枠
+            AppCfg fc = new AppCfg(); ChannelCfg fch = new ChannelCfg(); DateTime day = new DateTime(2027, 1, 1, 9, 0, 0); bool ch = false;
+            Func<string, DateTime?, LiveVideo> fv = delegate(string id, DateTime? at) { LiveVideo v = new LiveVideo(); v.Id = id; v.Title = "題 " + id; v.StartAt = at; return v; };
+            Func<DateTime, LiveVideo[], string> step = delegate(DateTime at, LiveVideo[] f) { LiveState x = new LiveState(); x.Kind = LiveKind.Waiting; x.Frames.AddRange(f); string o = ""; foreach (LiveVideo v in fc.FramesToOpen(fch, x, at, out ch)) o += v.Id; return o; };
+            LiveVideo f1 = fv("1", day.AddHours(3)), f2 = fv("2", day.AddDays(1)), f3 = fv("3", day.AddDays(90)), f4 = fv("4", null), f5 = fv("5", day.AddDays(-3));
+            Is("枠 開始時だけの設定では開かない", step(day, new LiveVideo[] { f1 }) + fc.Frames.Count, "0");
+            fch.When = ChannelCfg.AtFrame;
+            LiveState unk = new LiveState(); unk.Kind = LiveKind.Unknown; fc.FramesToOpen(fch, unk, day, out ch);
+            Is("枠 確かめられなかった回は数えない", fch.FramesKnown || ch, false);
+            Is("枠 前から立っていた枠は開かない", step(day, new LiveVideo[] { f1 }) + ch, "True");
+            Is("枠 後から立った枠は、翌日の予定でもすぐ開く", step(day, new LiveVideo[] { f1, f2 }), "2"); Is("枠 二度は開かない", step(day, new LiveVideo[] { f1, f2 }) + ch, "False");
+            Is("枠 遠い先と昔の予定は開かない・予定なしは開く", step(day, new LiveVideo[] { f1, f2, f3, f4, f5 }), "4");
+            Is("枠 遠い先の枠は、近づいても枠の設定では開かない", step(day.AddDays(80), new LiveVideo[] { f3 }), "");
+            fc.ForgetFrame("2"); Is("枠 開けなかった時は次にまた開く", step(day, new LiveVideo[] { f1, f2 }), "2");
+            fch.FramesKnown = false; Is("枠 見張り直した時にまとめて開かない", step(day, new LiveVideo[] { fv("6", null), fv("7", null) }), "");
+            Is("枠 その時の題名を覚えている", fc.FindFrame("1").Title, "題 1");
+            fc.FindFrame("1").TitleAt -= 26 * 86400; fc.FindFrame("1").At -= 2 * 86400; f1.Title = "新しい題"; step(day, new LiveVideo[] { f1 });
+            Is("枠 古い題名は取り直す", fc.FindFrame("1").Title + ch, "新しい題True");
+            // 予定の〇分前
+            fch.When = 10; fch.FramesKnown = false;
+            Is("10 分前 11 分前にはまだ開かない", step(day.AddMinutes(169), new LiveVideo[] { f1, f2, f3 }), "");
+            Is("10 分前 前から立っていた枠も 10 分前に開く", step(day.AddMinutes(170), new LiveVideo[] { f1, f2, f3 }), "1"); Is("10 分前 二度は開かない", step(day.AddMinutes(171), new LiveVideo[] { f1 }), "");
+            Is("10 分前 立った時に開いた枠は開き直さない", step(day.AddDays(1), new LiveVideo[] { f2 }), "");
+            LiveVideo f8 = fv("8", day.AddDays(1));
+            Is("10 分前 翌日の枠は立った時には開かない", step(day, new LiveVideo[] { f8 }), "");
+            f8.StartAt = day.AddDays(1).AddHours(2); Is("10 分前 予定が延びたら新しい時刻で数える", step(day.AddDays(1), new LiveVideo[] { f8 }), "");
+            f8.Title = "変わった題"; Is("10 分前 その時刻に開く", step(day.AddDays(1).AddMinutes(111), new LiveVideo[] { f8 }) + fc.FindFrame("8").Title, "8変わった題");
+            Is("10 分前 直前に立った枠はすぐ開く", step(day, new LiveVideo[] { fv("9", day.AddMinutes(3)) }), "9");
+            Is("10 分前 予定なしと昔の予定は開かない", step(day, new LiveVideo[] { fv("a", null), fv("b", day.AddDays(-3)) }), "");
+            Is("いつ開くかの書き方", SettingsForm.WhenText(0) + "/" + SettingsForm.WhenText(ChannelCfg.AtFrame) + "/" + SettingsForm.WhenText(5) + "/" + SettingsForm.WhenText(60) + "/" + SettingsForm.WhenText(90), "開始時に開く/枠が立ったら開く/5 分前に開く/1 時間前に開く/90 分前に開く");
             // 窓の題名
             Is("窓 その配信", Browser.IsVideoWindow("雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(3) 雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(1) 歌 - YouTube - Google Chrome", "(1) 歌"), true);
             Is("窓 同じ言葉を含むだけ", Browser.IsVideoWindow("今日の雑談メモ - Google ドキュメント - Google Chrome", "雑談") || Browser.IsVideoWindow("【切り抜き】雑談 - YouTube - Google Chrome", "雑談") || Browser.IsVideoWindow("雑談まとめ - YouTube - Google Chrome", "雑談"), false);
