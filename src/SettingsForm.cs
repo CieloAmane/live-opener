@@ -330,11 +330,12 @@ namespace LiveOpener
             stateLabels[c.ChannelId] = st;
 
             ComboBox when = Combo(S(xWhen), S(136));
-            List<int> times = new List<int>(new int[] { 0, ChannelCfg.AtFrame, 5, 10, 15, 30, 60 });
+            List<int> times = WhenTimes();
             if (!times.Contains(c.When)) times.Add(c.When);
             foreach (int m in times) when.Items.Add(WhenText(m));
             when.SelectedIndex = times.IndexOf(c.When);
-            tips.SetToolTip(when, "開始時に開く: 配信が始まった時に開きます。\n枠が立ったら開く: 枠（待機所）が立った時に、すぐ開きます。\n〇分前に開く: 枠の予定時刻の〇分前に開きます。\n下の 2 つは、配信が始まった時にもう一度確かめて、Chrome で開いていなければ開きます。");
+            when.MaxDropDownItems = times.Count;   // 全部を一度に見せる（送りを出さない）
+            tips.SetToolTip(when, "配信開始時: 配信が始まった時に開きます。\n枠が立ったら: 枠（待機所）が立った時に、すぐ開きます。\n配信〇分前: 枠の予定時刻の〇分前に開きます。\n下の 2 つは、配信が始まった時にもう一度確かめて、Chrome で開いていなければ開きます。");
             when.SelectedIndexChanged += delegate
             {
                 c.When = times[when.SelectedIndex]; c.FramesKnown = false; Store.Save(app.Cfg);
@@ -377,9 +378,17 @@ namespace LiveOpener
             return p;
         }
 
+        // 選択欄に出す順: 配信開始時、枠が立ったら、5 分前から 60 分前まで 5 分刻み
+        public static List<int> WhenTimes()
+        {
+            List<int> t = new List<int>(new int[] { 0, ChannelCfg.AtFrame });
+            for (int m = 5; m <= 60; m += 5) t.Add(m);
+            return t;
+        }
+
         public static string WhenText(int m)
         {
-            return m == 0 ? "開始時に開く" : m == ChannelCfg.AtFrame ? "枠が立ったら開く" : m % 60 == 0 ? m / 60 + " 時間前に開く" : m + " 分前に開く";
+            return m == 0 ? "配信開始時" : m == ChannelCfg.AtFrame ? "枠が立ったら" : "配信 " + m + " 分前";
         }
 
         ComboBox Combo(int x, int w)

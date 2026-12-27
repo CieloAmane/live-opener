@@ -165,7 +165,7 @@ namespace LiveOpener
             f8.Title = "変わった題"; Is("10 分前 その時刻に開く", step(day.AddDays(1).AddMinutes(111), new LiveVideo[] { f8 }) + fc.FindFrame("8").Title, "8変わった題");
             Is("10 分前 直前に立った枠はすぐ開く", step(day, new LiveVideo[] { fv("9", day.AddMinutes(3)) }), "9");
             Is("10 分前 予定なしと昔の予定は開かない", step(day, new LiveVideo[] { fv("a", null), fv("b", day.AddDays(-3)) }), "");
-            Is("いつ開くかの書き方", SettingsForm.WhenText(0) + "/" + SettingsForm.WhenText(ChannelCfg.AtFrame) + "/" + SettingsForm.WhenText(5) + "/" + SettingsForm.WhenText(60) + "/" + SettingsForm.WhenText(90), "開始時に開く/枠が立ったら開く/5 分前に開く/1 時間前に開く/90 分前に開く");
+            Is("いつ開くかの並び", string.Join("/", SettingsForm.WhenTimes().ConvertAll<string>(SettingsForm.WhenText).ToArray()), "配信開始時/枠が立ったら/配信 5 分前/配信 10 分前/配信 15 分前/配信 20 分前/配信 25 分前/配信 30 分前/配信 35 分前/配信 40 分前/配信 45 分前/配信 50 分前/配信 55 分前/配信 60 分前");
             // 窓の題名
             Is("窓 その配信", Browser.IsVideoWindow("雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(3) 雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(1) 歌 - YouTube - Google Chrome", "(1) 歌"), true);
             Is("窓 同じ言葉を含むだけ", Browser.IsVideoWindow("今日の雑談メモ - Google ドキュメント - Google Chrome", "雑談") || Browser.IsVideoWindow("【切り抜き】雑談 - YouTube - Google Chrome", "雑談") || Browser.IsVideoWindow("雑談まとめ - YouTube - Google Chrome", "雑談"), false);
