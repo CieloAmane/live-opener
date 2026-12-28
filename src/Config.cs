@@ -33,6 +33,8 @@ namespace LiveOpener
         public List<ChannelCfg> Channels;
         public List<OpenedItem> Opened;    // 開いた配信（同じ配信を二度開かない）。30 日で消す
         public List<FrameItem> Frames;     // 見つけた枠と、その時の題名。30 日で消す（立っている間は残す）
+        public string Chime;               // 配信が始まった時の合図。"" = 鳴らさない / "bell" = 通知音 / "zunda" = ずんだもんの声
+        public int ChimeVol;               // 合図の音量（10〜100 %）
         public bool Front;                 // もう開いている配信は、そのタブを選んだ画面の手前に出す
         public string KeyProtected;    // API キー。この PC のこのユーザーでしか読めない形で保存する
         public bool Consented;         // 規約と「自動で開いて再生すること」への同意
@@ -47,6 +49,7 @@ namespace LiveOpener
             Channels = new List<ChannelCfg>();
             Opened = new List<OpenedItem>();
             Frames = new List<FrameItem>();
+            Chime = ""; ChimeVol = 50;
             KeyProtected = "";
             AutoStart = true;
             Started = false;
@@ -184,6 +187,8 @@ namespace LiveOpener
                 if (c.Opened == null) c.Opened = new List<OpenedItem>();
                 if (c.Frames == null) c.Frames = new List<FrameItem>();
                 foreach (ChannelCfg h in c.Channels) h.When = Math.Max(ChannelCfg.AtFrame, Math.Min(1440, h.When));
+                if (Array.IndexOf(LiveOpener.Chime.Keys, c.Chime) < 0) c.Chime = "";
+                c.ChimeVol = Math.Max(IsTest ? 0 : 10, Math.Min(100, c.ChimeVol));   // 試験では、音を出さずに鳴らす所まで通せるように 0 も許す
                 if (c.IntervalSec < 30 && !IsTest) c.IntervalSec = 60;
                 if (c.IntervalSec < 1) c.IntervalSec = 60;
                 if (!IsTest) { c.ApiBase = AppCfg.DefaultApi; c.WatchBase = AppCfg.DefaultWatch; c.UpdateBase = Updater.DefaultBase; c.ChromeArgs = ""; }

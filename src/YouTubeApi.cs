@@ -11,7 +11,7 @@ namespace LiveOpener
 {
     public enum LiveKind { Unknown, None, Waiting, Live }
 
-    public class LiveVideo { public string Id; public string Title; public DateTime? StartAt; }
+    public class LiveVideo { public string Id; public string Title; public DateTime? StartAt; public DateTime? StartedAt; }   // 開始の予定と、実際に始まった時刻（PC の時刻）
 
     public class LiveState
     {
@@ -84,15 +84,16 @@ namespace LiveOpener
         {
             string b = Str(video, "snippet", "liveBroadcastContent");
             LiveVideo v = new LiveVideo(); v.Id = Str(video, "id"); v.Title = Str(video, "snippet", "title");
+            DateTimeOffset d;
             if (b == "live" && Str(video, "liveStreamingDetails", "actualEndTime") == "")
             {
+                if (DateTimeOffset.TryParse(Str(video, "liveStreamingDetails", "actualStartTime"), out d)) v.StartedAt = d.LocalDateTime;
                 s.Lives.Add(v);
                 s.Kind = LiveKind.Live;
             }
             else if (b == "upcoming")
             {
                 if (s.Kind == LiveKind.None) s.Kind = LiveKind.Waiting;
-                DateTimeOffset d;
                 if (DateTimeOffset.TryParse(Str(video, "liveStreamingDetails", "scheduledStartTime"), out d))
                 {
                     v.StartAt = d.LocalDateTime;

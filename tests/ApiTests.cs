@@ -86,8 +86,9 @@ namespace LiveOpener
             Set("videos", Items(Video(B, "upcoming", ""), Video(C, "live", ",\"liveStreamingDetails\":{\"actualStartTime\":\"2026-12-24T12:56:36Z\"}")));
             s = check();
             Is("待機所が残っていても配信中を拾う", s.Kind, LiveKind.Live); Is("開く動画", s.Lives[0].Id, C); Is("題名", s.Lives[0].Title, "題名 " + C);
+            Is("実際に始まった時刻", s.Lives[0].StartedAt.Value.ToUniversalTime(), new DateTime(2026, 12, 24, 12, 56, 36, DateTimeKind.Utc));
             Set("videos", Items(Video(A, "live", ""), Video(C, "live", "")));
-            Is("同時に 2 本", check().Lives.Count, 2);
+            s = check(); Is("同時に 2 本", s.Lives.Count, 2); Is("始まった時刻が無くても拾う", s.Lives[0].StartedAt, null);
             Set("videos", Items(Video(C, "live", ",\"liveStreamingDetails\":{\"actualEndTime\":\"2026-12-24T15:00:00Z\"}")));
             Is("終わった配信は開かない", check().Lives.Count, 0);
             Is("キーはヘッダーで送る", lastKey, "KEY1"); Is("キーが URL に出ない", string.Join(" ", seen.ToArray()).Contains("KEY1"), false);
@@ -166,6 +167,26 @@ namespace LiveOpener
             Is("10 分前 直前に立った枠はすぐ開く", step(day, new LiveVideo[] { fv("9", day.AddMinutes(3)) }), "9");
             Is("10 分前 予定なしと昔の予定は開かない", step(day, new LiveVideo[] { fv("a", null), fv("b", day.AddDays(-3)) }), "");
             Is("いつ開くかの並び", string.Join("/", SettingsForm.WhenTimes().ConvertAll<string>(SettingsForm.WhenText).ToArray()), "配信開始時/枠が立ったら/配信 5 分前/配信 10 分前/配信 15 分前/配信 20 分前/配信 25 分前/配信 30 分前/配信 35 分前/配信 40 分前/配信 45 分前/配信 50 分前/配信 55 分前/配信 60 分前");
+            // 合図の音
+            Is("合図 初めは鳴らさない", new AppCfg().Chime + new AppCfg().ChimeVol, "50"); Is("合図 鳴らさない・知らない名前", Chime.Load("", 50) == null && Chime.Load(null, 50) == null && Chime.Load("logo", 50) == null, true);
+            foreach (string k in Chime.Keys)
+            {
+                if (k == "") continue;
+                byte[] full = Chime.Load(k, 100), half = Chime.Load(k, 50), zero = Chime.Load(k, 0);
+                Func<byte[], int> peak = delegate(byte[] w) { int m = 0; for (int i = 44; i + 1 < w.Length; i += 2) m = Math.Max(m, Math.Abs((int)BitConverter.ToInt16(w, i))); return m; };
+                Is("合図 " + k + " は 16 ビット・モノラルの wav", Encoding.ASCII.GetString(full, 0, 4) + BitConverter.ToInt16(full, 20) + BitConverter.ToInt16(full, 22) + BitConverter.ToInt16(full, 34) + Encoding.ASCII.GetString(full, 36, 4), "RIFF1116data");
+                Is("合図 " + k + " の音量", peak(full) > 20000 && Math.Abs(peak(half) * 2 - peak(full)) <= 2 && peak(zero) == 0 && half.Length == full.Length, true);
+                Is("合図 " + k + " は 3 秒より短い", (full.Length - 44) / BitConverter.ToInt32(full, 28) < 3, true);
+            }
+            Is("合図 始まってすぐなら鳴らす", Chime.Fresh(day.AddMinutes(-11), day, 60) && Chime.Fresh(day.AddMinutes(1), day, 60) && Chime.Fresh(null, day, 60) && Chime.Fresh(day.AddMinutes(-30), day, 900), true);
+            Is("合図 途中から見つけた配信では鳴らさない", Chime.Fresh(day.AddMinutes(-13), day, 60) || Chime.Fresh(day.AddHours(-3), day, 60), false);
+            // 設定ファイル
+            string sdir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "live-opener-test-settings"); if (System.IO.Directory.Exists(sdir)) System.IO.Directory.Delete(sdir, true);
+            Store.Init(sdir);
+            Func<string, string> load = delegate(string json) { System.IO.File.WriteAllText(System.IO.Path.Combine(sdir, "settings.json"), json); AppCfg x = Store.Load(); return x.Started + "/" + x.Chime + "/" + x.ChimeVol; };
+            Is("設定 1.2.0 の設定ファイルを読む", load("{\"Channels\":[],\"Opened\":[],\"Frames\":[],\"Front\":true,\"Started\":true,\"IntervalSec\":60}"), "True//50");
+            Is("設定 合図を覚えている", load("{\"Started\":true,\"Chime\":\"zunda\",\"ChimeVol\":80}"), "True/zunda/80"); Is("設定 おかしな合図は直す", load("{\"Started\":true,\"Chime\":\"x\",\"ChimeVol\":999}") + load("{\"Started\":true,\"Chime\":null}"), "True//100True//50");
+            System.IO.Directory.Delete(sdir, true);
             // 窓の題名
             Is("窓 その配信", Browser.IsVideoWindow("雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(3) 雑談 - YouTube - Google Chrome", "雑談") && Browser.IsVideoWindow("(1) 歌 - YouTube - Google Chrome", "(1) 歌"), true);
             Is("窓 同じ言葉を含むだけ", Browser.IsVideoWindow("今日の雑談メモ - Google ドキュメント - Google Chrome", "雑談") || Browser.IsVideoWindow("【切り抜き】雑談 - YouTube - Google Chrome", "雑談") || Browser.IsVideoWindow("雑談まとめ - YouTube - Google Chrome", "雑談"), false);

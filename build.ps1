@@ -6,6 +6,7 @@ if (-not (Test-Path "$r\src\app.ico")) { & "$r\tools\make-icon.ps1" -Out "$r\src
 $refs = '/r:System.dll','/r:System.Core.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Web.Extensions.dll','/r:System.Security.dll','/r:System.IO.Compression.dll','/r:Accessibility.dll'
 $res = "/resource:$r\docs\PRIVACY.txt,PRIVACY.txt","/resource:$r\src\developed-with-youtube.png,logo.png"
 $res += Get-ChildItem "$r\src\guide\*.png" | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" }
+$res += Get-ChildItem "$r\src\sound\*.wav" | ForEach-Object { "/resource:$($_.FullName),$($_.Name)" }
 $src = Get-ChildItem "$r\src\*.cs" | ForEach-Object FullName
 & $csc /nologo /utf8output /codepage:65001 /optimize+ /warnaserror+ /target:winexe "/win32icon:$r\src\app.ico" "/win32manifest:$r\src\app.manifest" "/out:$out\live-opener.exe" $refs $res $src
 if ($LASTEXITCODE) { exit 1 }

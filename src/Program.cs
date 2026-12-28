@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("live-opener")]
 [assembly: AssemblyProduct("live-opener")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 [assembly: AssemblyInformationalVersion(LiveOpener.Updater.Current)]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
@@ -80,6 +80,7 @@ namespace LiveOpener
         DateTime nextUpdateCheck = DateTime.MinValue;
         string toldVersion;
         int opening;
+        readonly HashSet<string> rung = new HashSet<string>();   // 合図を鳴らし終えた配信。Chrome を開けずに何度もやり直す時も、鳴らすのは 1 回
         readonly Dictionary<string, DateTime> infoAsked = new Dictionary<string, DateTime>();   // 消えたチャンネルを毎分 聞き直さない
 
         public TrayApp(EventWaitHandle show, bool startInTray, bool updated)
@@ -342,17 +343,27 @@ namespace LiveOpener
                 if (!States.TryGetValue(kv.Key, out old) || old.Kind != kv.Value.Kind) Store.Log(kv.Key + ": " + StateText(kv.Value));
                 States[kv.Key] = kv.Value;
             }
+            bool ring = false;
             if (!Paused && Cfg.Consented)
                 foreach (ChannelCfg c in new List<ChannelCfg>(Cfg.Channels))
                 {
                     LiveState s;
                     if (!c.Enabled || !r.TryGetValue(c.ChannelId, out s)) continue;
-                    foreach (LiveVideo v in s.Lives) if (!Cfg.HasOpened(v.Id)) OpenLive(c, v);
+                    foreach (LiveVideo v in s.Lives) if (!Cfg.HasOpened(v.Id))
+                    {
+                        if (rung.Add(v.Id))
+                        {
+                            if (Chime.Fresh(v.StartedAt, DateTime.Now, timer.Interval / 1000)) ring = true;
+                            else if (Cfg.Chime != "") Store.Log("始まってから時間がたっているので合図は鳴らさない: " + v.Id);
+                        }
+                        OpenLive(c, v);
+                    }
                     bool changed;
                     List<LiveVideo> frames = Cfg.FramesToOpen(c, s, DateTime.Now, out changed);
                     if (changed) Store.Save(Cfg);   // 先に記録する。途中で落ちても何度も開かない
                     foreach (LiveVideo v in frames) OpenFrame(c, v);
                 }
+            if (ring && Cfg.Chime != "") { Store.Log("合図を鳴らす"); Chime.Play(Cfg.Chime, Cfg.ChimeVol, null); }   // 同時に何本始まっても 1 回
             Raise();
         }
 

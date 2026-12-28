@@ -26,7 +26,7 @@ namespace LiveOpener
         readonly Label listHead;
         readonly ToolTip tips = new ToolTip();
         readonly Panel low = new Panel();   // 一覧より下の部分。一覧の高さに合わせて動く
-        const int W = 950, Top0 = 112, LowH = 224, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
+        const int W = 950, Top0 = 112, LowH = 260, RowH = 42, Gap = 4, MaxRows = 10, IconPx = 32;
 
         int S(int px) { return (int)Math.Round(px * k); }
 
@@ -114,17 +114,19 @@ namespace LiveOpener
             src.ForeColor = Sub; src.SetBounds(S(32), S(54), S(W - 48 - 46), S(20));
             cp.Controls.Add(src);
 
+            AddChime(S(125));
+
             CheckBox front = new CheckBox();
             front.Text = "もう開いている配信は、新しく開かずに、そのタブを選んだ画面の手前に出す（操作は今使っている窓のまま）";
             front.Checked = app.Cfg.Front;
-            front.SetBounds(S(24), S(125), S(W - 48), S(26));
+            front.SetBounds(S(24), S(161), S(W - 48), S(26));
             front.CheckedChanged += delegate { app.Cfg.Front = front.Checked; Store.Save(app.Cfg); };
             low.Controls.Add(front);
 
             CheckBox auto = new CheckBox();
             auto.Text = "PC を起動したら自動で見張りを始める";
             auto.Checked = app.Cfg.AutoStart;
-            auto.SetBounds(S(24), S(151), S(310), S(26));
+            auto.SetBounds(S(24), S(187), S(310), S(26));
             auto.CheckedChanged += delegate
             {
                 app.Cfg.AutoStart = auto.Checked;
@@ -135,7 +137,7 @@ namespace LiveOpener
 
             // YouTube API の公式ロゴ。形も色も変えず、周りの余白だけ詰めて出す
             PictureBox logo = new PictureBox();
-            logo.SetBounds(S(W - 24 - 310 - 14 - 193), S(160), S(193), S(36));
+            logo.SetBounds(S(W - 24 - 310 - 14 - 193), S(196), S(193), S(36));
             logo.Cursor = Cursors.Hand; logo.AccessibleName = "Developed with YouTube";
             if (logoImg == null) logoImg = new Bitmap(typeof(SettingsForm).Assembly.GetManifestResourceStream("logo.png"));
             logo.Paint += delegate(object o, PaintEventArgs e)
@@ -146,16 +148,16 @@ namespace LiveOpener
             logo.Click += delegate { OpenUrl("https://www.youtube.com/"); };
             low.Controls.Add(logo);
 
-            status.SetBounds(S(24), S(177), S(330), S(42)); status.AutoEllipsis = true;
+            status.SetBounds(S(24), S(213), S(330), S(42)); status.AutoEllipsis = true;
             status.ForeColor = Sub;
             low.Controls.Add(status);
 
             Button num = Btn("画面の番号を表示", false);
-            num.SetBounds(S(W - 24 - 150 - 10 - 150), S(161), S(150), S(34));
+            num.SetBounds(S(W - 24 - 150 - 10 - 150), S(197), S(150), S(34));
             num.Click += delegate { NumberOverlay.ShowAll(); };
             low.Controls.Add(num);
             Button ok = Btn(app.Cfg.Started ? "閉じる" : "見張りを始める", true);
-            ok.SetBounds(S(W - 24 - 150), S(161), S(150), S(34));
+            ok.SetBounds(S(W - 24 - 150), S(197), S(150), S(34));
             ok.Click += delegate { if (!app.Cfg.Started) app.Begin(); Close(); };
             okBtn = ok;
             agree.CheckedChanged += delegate
@@ -174,6 +176,38 @@ namespace LiveOpener
             FormClosed += delegate { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay; };
             Refresh2();
             ActiveControl = app.Cfg.Started ? ok : keyBtn;
+        }
+
+        // 配信が始まった時の合図。音の種類・音量・試し聞き
+        void AddChime(int y)
+        {
+            Label l = Text1("配信が始まった時の合図", 10F, FontStyle.Regular);
+            l.SetBounds(S(24), y, S(166), S(30));
+            low.Controls.Add(l);
+            ComboBox kind = Combo(S(194), S(150)), vol = Combo(S(352), S(110));
+            kind.Top = vol.Top = y + S(2);
+            kind.AccessibleName = "合図の音"; vol.AccessibleName = "合図の音量";
+            foreach (string n in Chime.Names) kind.Items.Add(n);
+            kind.SelectedIndex = Array.IndexOf(Chime.Keys, app.Cfg.Chime);
+            for (int v = 10; v <= 100; v += 10) vol.Items.Add("音量 " + v + "%");
+            vol.MaxDropDownItems = vol.Items.Count;
+            vol.SelectedIndex = Math.Max(0, (app.Cfg.ChimeVol + 5) / 10 - 1);
+            tips.SetToolTip(kind, "配信が始まったのを見つけた時に、1 回だけ鳴らします。\n枠を先に開いてあった時も鳴らします。枠が開いた時には鳴らしません。");
+            Button hear = Btn("試し聞き", false);
+            hear.SetBounds(S(470), y, S(92), S(30));
+            Action set = delegate { vol.Enabled = hear.Enabled = kind.SelectedIndex > 0; hear.BackColor = hear.Enabled ? Soft : Page; };
+            kind.SelectedIndexChanged += delegate { app.Cfg.Chime = Chime.Keys[kind.SelectedIndex]; Store.Save(app.Cfg); set(); };
+            vol.SelectedIndexChanged += delegate { app.Cfg.ChimeVol = (vol.SelectedIndex + 1) * 10; Store.Save(app.Cfg); };
+            hear.Click += delegate
+            {
+                hear.Enabled = false; hear.BackColor = Page;
+                Chime.Play(app.Cfg.Chime, app.Cfg.ChimeVol, delegate { try { BeginInvoke(set); } catch (InvalidOperationException) { } });
+            };
+            set();
+            low.Controls.Add(kind); low.Controls.Add(vol); low.Controls.Add(hear);
+            Label by = Text1("声: VOICEVOX:ずんだもん", 9F, FontStyle.Regular);
+            by.ForeColor = Sub; by.SetBounds(S(576), y, S(W - 24 - 576), S(30));
+            low.Controls.Add(by);
         }
 
         void OnDisplay(object s, EventArgs e) { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)Rebuild); }
